@@ -8,6 +8,10 @@ export const config = {
   /** Where phones open the game. Empty = same origin as the server (cloud mode). */
   phoneUrl: (process.env.PHONE_URL ?? "").replace(/\/+$/, ""),
   maxClients: num(process.env.MAX_CLIENTS, 400),
+  /** Round length; shorter only for rehearsals and the bench (BOT-4). */
+  roundSeconds: num(process.env.ROUND_SECONDS, 90),
+  /** How often the brain picks the Guardian's next action (AI-3). */
+  brainTickMs: num(process.env.BRAIN_TICK_MS, 500),
   /** Express "trust proxy" hop count, so req.ip is the phone's address behind a load balancer. 0 = direct. */
   trustProxy: num(process.env.TRUST_PROXY, 0),
 };

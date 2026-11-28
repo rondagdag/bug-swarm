@@ -15,7 +15,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { ARENA_HALF, EXIT, RACKS } from "@bugswarm/shared";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
-interface View { mesh: Mesh; shape: Shape; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string }
+interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string }
 
 export function createScene(canvas: HTMLCanvasElement) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
@@ -48,16 +48,18 @@ export function createScene(canvas: HTMLCanvasElement) {
   const grid = MeshBuilder.CreateLineSystem("grid", { lines: gridPts }, scene);
   grid.color = new Color3(0.16, 0.18, 0.23);
 
-  // Racks: tall boxes with a glowing cap.
-  const rackMat = mat("rack", "#3f4654"), capMat = mat("cap", "#56B4E9", 0.6);
-  for (const r of RACKS) {
-    const box = MeshBuilder.CreateBox(r.id, { width: 2.4, depth: 1.4, height: 3.2 }, scene);
-    box.position.set(r.x, 1.6, r.z);
+  // Racks: the box height shows tokens left; the cap glows blue, or red while LOCKED (firewall).
+  const RACK_H = 3.2;
+  const rackMat = mat("rack", "#3f4654"), capMat = mat("cap", "#56B4E9", 0.6), lockedMat = mat("locked", "#D55E00", 0.8);
+  const racks = RACKS.map((r) => {
+    const box = MeshBuilder.CreateBox(r.id, { width: 2.4, depth: 1.4, height: RACK_H }, scene);
+    box.position.set(r.x, RACK_H / 2, r.z);
     box.material = rackMat;
     const cap = MeshBuilder.CreateBox(`${r.id}-cap`, { width: 2.5, depth: 1.5, height: 0.15 }, scene);
-    cap.position.set(r.x, 3.25, r.z);
+    cap.position.set(r.x, RACK_H + 0.05, r.z);
     cap.material = capMat;
-  }
+    return { box, cap, frac: 1, label: null as HTMLDivElement | null };
+  });
 
   // Exit port.
   const exit = MeshBuilder.CreateTorus("exit", { diameter: 3, thickness: 0.35, tessellation: 40 }, scene);
@@ -67,7 +69,21 @@ export function createScene(canvas: HTMLCanvasElement) {
   // Guardian (placeholder body; actions arrive in Phase 2).
   const guardian = MeshBuilder.CreateCylinder("guardian", { height: 2.6, diameterTop: 1.6, diameterBottom: 2.4, tessellation: 8 }, scene);
   guardian.position.set(0, 1.3, 4);
-  guardian.material = mat("guardian", "#D55E00", 0.25);
+  const threatMats: Record<string, StandardMaterial> = {
+    low: mat("g-low", "#0072B2", 0.25), medium: mat("g-med", "#E69F00", 0.3), high: mat("g-high", "#D55E00", 0.45),
+  };
+  guardian.material = threatMats.low;
+  let guardianLabel: HTMLDivElement | null = null;
+
+  // Shockwave blast ring (G-13).
+  const blast = MeshBuilder.CreateTorus("blast", { diameter: 2, thickness: 0.12, tessellation: 64 }, scene);
+  const blastMat = mat("blast", "#F0E442", 1);
+  blast.material = blastMat;
+  blast.setEnabled(false);
+  let lastShock = -1, blastStart = -1, blastRadius = 6;
+
+  const tokenMat = mat("token", "#F0E442", 0.9);
+  const channelMat = mat("channel", "#ffffff", 0.9);
 
   // Bug templates per shape, materials per color.
   const templates: Record<Shape, Mesh> = {
@@ -87,6 +103,18 @@ export function createScene(canvas: HTMLCanvasElement) {
   const project = (p: Vector3) =>
     Vector3.Project(p, Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()));
 
+  /** Keeps an HTML label over a world position; null text removes it. */
+  function placeLabel(el: HTMLDivElement | null, text: string | null, at: Vector3, color: string, below = false): HTMLDivElement | null {
+    if (text === null) { el?.remove(); return null; }
+    if (!el) { el = document.createElement("div"); el.className = below ? "label tag below" : "label tag"; document.body.appendChild(el); }
+    if (el.textContent !== text) el.textContent = text;
+    el.style.color = color;
+    const p = project(at);
+    el.style.left = `${(p.x / engine.getRenderWidth()) * 100}vw`;
+    el.style.top = `${(p.y / engine.getRenderHeight()) * 100}vh`;
+    return el;
+  }
+
   function sync(state: any, dtSec: number, nowMs: number) {
     const seen = new Set<string>();
     const ease = 1 - Math.exp(-dtSec * 14);
@@ -101,7 +129,11 @@ export function createScene(canvas: HTMLCanvasElement) {
         if (v) { mesh.position.copyFrom(v.mesh.position); v.mesh.dispose(); v.mesh = mesh; v.shape = shape; }
         else {
           mesh.position.set(bug.xd / 10, 0.5, bug.zd / 10);
-          v = { mesh, shape, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name };
+          const token = MeshBuilder.CreateSphere(`tok-${id}`, { diameter: 0.45, segments: 6 }, scene);
+          token.material = tokenMat; token.setEnabled(false);
+          const channel = MeshBuilder.CreateTorus(`ch-${id}`, { diameter: 1.4, thickness: 0.08, tessellation: 24 }, scene);
+          channel.material = channelMat; channel.setEnabled(false);
+          v = { mesh, shape, token, channel, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name };
           views.set(id, v);
         }
       }
@@ -111,6 +143,13 @@ export function createScene(canvas: HTMLCanvasElement) {
       v.mesh.position.x += (tx - v.mesh.position.x) * ease;
       v.mesh.position.z += (tz - v.mesh.position.z) * ease;
       v.mesh.rotation.y += dtSec * 1.5;
+      // Zapped bugs vanish until they respawn; carriers show a token; a ring fills while grabbing (G-7..G-9).
+      v.mesh.setEnabled(bug.alive !== false);
+      v.token.setEnabled(bug.alive !== false && !!bug.carrying);
+      if (bug.carrying) v.token.position.set(v.mesh.position.x, 1.35, v.mesh.position.z);
+      const ch = bug.alive !== false && bug.channelPct > 0;
+      v.channel.setEnabled(ch);
+      if (ch) { v.channel.position.set(v.mesh.position.x, 0.05, v.mesh.position.z); v.channel.scaling.setAll(0.3 + 0.7 * (bug.channelPct / 100)); }
 
       // Ping (NET-9): a changed pingUntil means "show me" for 1.5 s.
       if (bug.pingUntil !== v.lastPing) { v.lastPing = bug.pingUntil; v.pulseUntil = nowMs + 1500; }
@@ -126,12 +165,43 @@ export function createScene(canvas: HTMLCanvasElement) {
         v.label.style.top = `${(p.y / engine.getRenderHeight()) * 100}vh`;
       } else if (v.label) { v.label.remove(); v.label = null; }
     });
-    for (const [id, v] of views) if (!seen.has(id)) { v.mesh.dispose(); v.label?.remove(); views.delete(id); }
+    for (const [id, v] of views) if (!seen.has(id)) { v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.label?.remove(); views.delete(id); }
+
+    const playing = state?.phase === "playing";
+    const simNow = state?.simNow ?? 0;
+    state?.racks?.forEach((r: any, i: number) => {
+      const rk = racks[i];
+      if (!rk) return;
+      // A zapped carrier's token goes to the nearest rack (G-9), which can push it past its start: cap at full.
+      const target = r.tokensStart > 0 ? Math.min(1, Math.max(0.04, r.tokens / r.tokensStart)) : 1;
+      rk.frac += (target - rk.frac) * ease;
+      rk.box.scaling.y = rk.frac;
+      rk.box.position.y = (RACK_H * rk.frac) / 2;
+      rk.cap.position.y = RACK_H * rk.frac + 0.05;
+      const locked = playing && simNow < r.firewalledUntil;
+      rk.cap.material = locked ? lockedMat : capMat;
+      rk.label = placeLabel(rk.label, locked ? "LOCKED" : playing ? `${r.tokens}` : null, rk.cap.position, locked ? "#D55E00" : "#f4f4f5");
+    });
 
     const g = state?.guardian;
     if (g) {
       guardian.position.x += (g.xd / 10 - guardian.position.x) * ease;
       guardian.position.z += (g.zd / 10 - guardian.position.z) * ease;
+      guardian.material = threatMats[g.threat] ?? threatMats.low;
+      // Under the Guardian's feet: above it would collide with the token count of the rack it guards.
+      const feet = guardian.position.add(new Vector3(0, -1.3, 0));
+      guardianLabel = placeLabel(guardianLabel, playing ? String(g.action).toUpperCase() : null, feet, "#f4f4f5", true);
+      if (g.lastShockwaveAt !== lastShock) {
+        if (g.lastShockwaveAt > 0) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; }
+        lastShock = g.lastShockwaveAt;
+      }
+    }
+    const age = (nowMs - blastStart) / 600;
+    blast.setEnabled(blastStart > 0 && age < 1);
+    if (blastStart > 0 && age < 1) {
+      blast.position.set(guardian.position.x, 0.3, guardian.position.z);
+      blast.scaling.setAll(Math.max(0.05, age * blastRadius));
+      blastMat.alpha = 1 - age;
     }
     exit.rotation.y += dtSec * 0.8;
   }

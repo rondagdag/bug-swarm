@@ -8,14 +8,19 @@
  */
 import { Room, ServerError, type Client } from "colyseus";
 import { StateView } from "@colyseus/schema";
+import { randomInt } from "node:crypto";
 import {
-  BUG_COLORS, BUG_SHAPES, RACKS, SIM_STEP_MS, randomBugName, zoneOf,
-  type PhoneStatus, type PresenterMsg,
+  ACTIONS, BUG_COLORS, BUG_SHAPES, PICKUP_CHANNEL_SECONDS, RACKS, SIM_STEP_MS, randomBugName, zoneOf,
+  type BrainName, type PhoneStatus, type PresenterMsg, type RoundResult,
 } from "@bugswarm/shared";
 import { ArenaState, Bug, Guardian, Rack } from "./state.ts";
 import { config } from "../config.ts";
 import { joinToken, randomRoomCode, RateLimiter, safeEqual, sanitizeInput, verifyJoinToken } from "../security.ts";
-import { addBug, createWorld, seededRng, setInput, step, type World } from "../sim/world.ts";
+import {
+  addBug, createWorld, removeBug as simRemoveBug, setGuardianAction, setInput, startRound, step, stopRound,
+  type RoundSummary, type World,
+} from "../sim/world.ts";
+import { placeholderBrain, threatLevel } from "../sim/guardian.ts";
 
 type Role = "presenter" | "spectator" | "bug";
 interface Auth { role: Role }
@@ -26,6 +31,7 @@ const STATUS_HZ = 5;
 const PING_MS = 1500;
 const PING_COOLDOWN_MS = 5000;
 const MAX_REROLLS = 5;
+const MAX_HISTORY = 20; // rounds kept for the results card / coach history
 const MAX_SPECTATORS = 8; // of the 10 extra seats; the rest stay free for the presenter
 
 /** Room code -> room ID, for "open join" by typed code (NET-2). */
@@ -34,8 +40,8 @@ export const roomCodes = new Map<string, { roomId: string; room: ArenaRoom }>();
 export class ArenaRoom extends Room {
   maxClients = config.maxClients + 10; // + presenter/spectators
   state = new ArenaState();
-  private world: World = createWorld();
-  private rng = seededRng(Date.now() & 0xffffffff);
+  private world: World = createWorld(randomInt(2 ** 31));
+  private results: RoundResult[] = [];
   private meta = new Map<string, BugMeta>();
   private nextIdentity = 0;
   /** Bumped when open join turns off, so tokens handed out by /api/join stop working. */
@@ -59,6 +65,7 @@ export class ArenaRoom extends Room {
 
     this.setSimulationInterval((dt) => this.tick(dt), SIM_STEP_MS);
     this.clock.setInterval(() => this.sendStatus(), 1000 / STATUS_HZ);
+    this.clock.setInterval(() => this.brainTick(), config.brainTickMs);
 
     this.onMessage("input", (client, msg) => this.onInput(client, msg));
     this.onMessage("reroll", (client) => this.onReroll(client));
@@ -143,9 +150,9 @@ export class ArenaRoom extends Room {
 
   // ---------- bugs ----------
   private joinBug(client: Client) {
-    const sim = addBug(this.world, client.sessionId, this.rng);
+    const sim = addBug(this.world, client.sessionId);
     const identity = this.nextIdentity++;
-    const bug = new Bug({ name: randomBugName(this.rng), xd: Math.round(sim.x * 10), zd: Math.round(sim.z * 10), alive: true, carrying: false, channelPct: 0, respawnAt: 0, score: 0, pingUntil: 0 });
+    const bug = new Bug({ name: randomBugName(this.world.rng), xd: Math.round(sim.x * 10), zd: Math.round(sim.z * 10), alive: sim.alive, carrying: false, channelPct: 0, respawnAt: sim.respawnAt, score: 0, pingUntil: 0 });
     this.applyIdentity(bug, identity);
     this.state.bugs.set(client.sessionId, bug);
     for (const viewer of this.clients) if (viewer.view && viewer !== client) viewer.view.add(bug);
@@ -163,7 +170,7 @@ export class ArenaRoom extends Room {
   private removeBug(id: string) {
     if (!this.state.bugs.has(id)) return;
     this.state.bugs.delete(id);
-    this.world.bugs.delete(id);
+    simRemoveBug(this.world, id); // a carrier's token goes back to a rack
     this.meta.delete(id);
     this.state.nBugs = this.state.bugs.size;
   }
@@ -182,7 +189,7 @@ export class ArenaRoom extends Room {
     if (!m || !bug || this.state.phase !== "lobby" || m.rerolls >= MAX_REROLLS) return;
     m.rerolls++;
     m.identity = this.nextIdentity++;
-    bug.name = randomBugName(this.rng);
+    bug.name = randomBugName(this.world.rng);
     this.applyIdentity(bug, m.identity);
     client.send("you", { name: bug.name, color: bug.color, shape: bug.shape, rerollsLeft: MAX_REROLLS - m.rerolls });
   }
@@ -203,20 +210,115 @@ export class ArenaRoom extends Room {
         this.state.openJoin = !this.state.openJoin;
         if (!this.state.openJoin) this.openJoinEpoch++;
         break;
-      default: break; // round control, brains and coach arrive in later phases
+      case "start": this.startRound(msg.brain); break;
+      case "stop": this.stopRound(); break;
+      case "reset": this.resetSession(); break;
+      default: break; // forceOffline, budget and coach arrive in later phases
     }
     client.send("lobby", this.lobbyInfo());
   }
 
+  // ---------- rounds (G-16..G-20) ----------
+  private startRound(brain: unknown) {
+    if (this.state.phase === "playing") return;
+    const name: BrainName = brain === "random" || brain === "rules" || brain === "decision" ? brain : "rules";
+    startRound(this.world, { seconds: config.roundSeconds, seed: randomInt(2 ** 31) });
+    this.state.brain = name;
+    this.state.brainSource = "placeholder"; // Phase 2: every brain plays the placeholder until Phase 3
+    this.state.scoresKind = "pickOnly";
+    this.brainTick();
+    this.syncState();
+  }
+
+  private stopRound() {
+    if (this.state.phase === "lobby") return;
+    stopRound(this.world);
+    this.syncState();
+  }
+
+  private resetSession() {
+    stopRound(this.world);
+    this.world.round = 0;
+    for (const b of this.world.bugs.values()) { b.score = 0; b.roundScore = 0; }
+    this.results = [];
+    this.syncState();
+  }
+
+  /** Picks the Guardian's action for the next tick (AI-3). Phase 2: placeholder brain. */
+  private brainTick() {
+    if (this.world.phase !== "playing") return;
+    const action = placeholderBrain(this.world);
+    setGuardianAction(this.world, action);
+    const g = this.state.guardian;
+    const p = Object.fromEntries(ACTIONS.map((a) => [a, a === this.world.guardian.action ? 1 : 0]));
+    g.pHunt = p.hunt; g.pGuard = p.guard; g.pShockwave = p.shockwave; g.pFirewall = p.firewall; g.pReboot = p.reboot;
+  }
+
+  private onRoundEnd(sum: RoundSummary) {
+    const name = (id: string) => this.state.bugs.get(id)?.name ?? "?";
+    const result: RoundResult = {
+      round: sum.round, brain: this.state.brain as BrainName, optionSet: this.state.optionSet, n: sum.n, seed: sum.seed,
+      tokensTotal: sum.tokensTotal, tokensKept: sum.tokensKept, keptPct: sum.keptPct, guardianWon: sum.guardianWon,
+      zaps: sum.zaps, actionCounts: sum.actionCounts,
+      decisionCalls: 0, decisionFailures: 0, decisionP50Ms: null, decisionP95Ms: null, fallbackShare: 0, valid: true,
+      topThieves: sum.thieves.map((t) => ({ name: name(t.id), score: t.score })),
+    };
+    this.results.push(result);
+    if (this.results.length > MAX_HISTORY) this.results.shift();
+    for (const c of this.clients) {
+      const sim = this.world.bugs.get(c.sessionId);
+      // `at` (sim ms) lets the phone tell this apart from a stale "playing" status still in flight.
+      if (sim) c.send("roundEnd", { guardianWon: result.guardianWon, keptPct: result.keptPct, yourTokens: sim.roundScore, at: this.world.now });
+      else c.send("roundResult", { ...result, history: this.results.slice(0, -1) });
+    }
+  }
+
   // ---------- loop ----------
   private tick(dtMs: number) {
-    step(this.world, dtMs);
-    for (const [id, sim] of this.world.bugs) {
-      const bug = this.state.bugs.get(id);
+    const summary = step(this.world, dtMs);
+    this.syncState();
+    if (summary) this.onRoundEnd(summary);
+  }
+
+  /** Sim -> schema: quantized positions, only changed values are written (NET-7). */
+  private syncState() {
+    const w = this.world, st = this.state;
+    st.simNow = w.now;
+    if (st.phase !== w.phase) st.phase = w.phase;
+    if (st.round !== w.round) st.round = w.round;
+    const left = w.phase === "playing" ? Math.max(0, Math.ceil((w.roundEndsAt - w.now) / 1000)) : 0;
+    if (st.timeLeft !== left) st.timeLeft = left;  // whole seconds: phones get this field too
+    if (st.tokensTotal !== w.tokensTotal) st.tokensTotal = w.tokensTotal;
+    if (st.tokensStolen !== w.tokensStolen) st.tokensStolen = w.tokensStolen;
+    w.racks.forEach((r, i) => {
+      const sr = st.racks[i];
+      if (sr.tokens !== r.tokens) sr.tokens = r.tokens;
+      if (sr.tokensStart !== r.tokensStart) sr.tokensStart = r.tokensStart;
+      if (sr.firewalledUntil !== r.firewalledUntil) sr.firewalledUntil = r.firewalledUntil;
+    });
+    const g = w.guardian, sg = st.guardian;
+    const gx = Math.round(g.x * 10), gz = Math.round(g.z * 10);
+    if (sg.xd !== gx) sg.xd = gx;
+    if (sg.zd !== gz) sg.zd = gz;
+    if (sg.action !== g.action) sg.action = g.action;
+    const threat = w.phase === "playing" ? threatLevel(w) : "low";
+    if (sg.threat !== threat) sg.threat = threat;
+    if (sg.shockwaveReadyAt !== g.shockwaveReadyAt) sg.shockwaveReadyAt = g.shockwaveReadyAt;
+    if (sg.firewallReadyAt !== g.firewallReadyAt) sg.firewallReadyAt = g.firewallReadyAt;
+    if (sg.lastShockwaveAt !== g.lastShockwaveAt) sg.lastShockwaveAt = g.lastShockwaveAt;
+    if (sg.shockwaveRadius !== w.balance.shockwaveRadius) sg.shockwaveRadius = w.balance.shockwaveRadius;
+    for (const [id, sim] of w.bugs) {
+      const bug = st.bugs.get(id);
       if (!bug) continue;
       const xd = Math.round(sim.x * 10), zd = Math.round(sim.z * 10);
       if (bug.xd !== xd) bug.xd = xd;
       if (bug.zd !== zd) bug.zd = zd;
+      if (bug.alive !== sim.alive) bug.alive = sim.alive;
+      if (bug.respawnAt !== sim.respawnAt) bug.respawnAt = sim.respawnAt;
+      if (bug.carrying !== sim.carrying) bug.carrying = sim.carrying;
+      const ch = Math.min(100, Math.round((sim.channelMs / (PICKUP_CHANNEL_SECONDS * 1000)) * 100));
+      if (bug.channelPct !== ch) bug.channelPct = ch;
+      if (bug.score !== sim.score) bug.score = sim.score;
     }
   }
 
@@ -228,7 +330,7 @@ export class ArenaRoom extends Room {
       if (!sim || !bug) continue;
       const zone = zoneOf(sim.x, sim.z);
       const status: PhoneStatus = {
-        alive: bug.alive, respawnAt: bug.respawnAt, carrying: bug.carrying, channelPct: bug.channelPct,
+        alive: bug.alive, entering: sim.entering, respawnAt: bug.respawnAt, carrying: bug.carrying, channelPct: bug.channelPct,
         dashReadyAt: sim.dashReadyAt, score: bug.score, phase: this.state.phase, timeLeft: this.state.timeLeft,
         nearRack: zone.startsWith("rack_") ? zone : null,
       };

@@ -1,10 +1,12 @@
 /**
- * Projector (big screen). SPEC §8, Phase 1 scope:
- * arena, racks, exit, Guardian, bugs (shape x color) with interpolation, ping labels,
- * QR join panel, presenter key from the URL fragment, presenter keys L / J / Q / P.
+ * Projector (big screen). SPEC §8, through Phase 2:
+ * arena, racks (height = tokens left, LOCKED when firewalled), Guardian with action + threat,
+ * bugs (shape x color) with carry/grab/zap states, ping labels, round HUD and results card,
+ * QR join panel, presenter key from the URL fragment, presenter keys 1/2/3 S RR L J Q P.
  */
 import { Client, type Room } from "@colyseus/sdk";
 import QRCode from "qrcode";
+import type { RoundResult } from "@bugswarm/shared";
 import { createScene } from "./scene.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -90,6 +92,8 @@ async function main() {
 
   // ---------- state -> HUD ----------
   const state: any = room.state;
+  // Opt-in hook for end-to-end tests: exposes only state this page already renders.
+  if (new URLSearchParams(location.search).has("debug")) (window as any).__bs = { state, sessionId: room.sessionId };
   const hud = () => {
     $("players").textContent = `${state.nBugs ?? 0} bug${state.nBugs === 1 ? "" : "s"}`;
     $("phase").textContent = String(state.phase ?? "lobby").toUpperCase();
@@ -97,15 +101,66 @@ async function main() {
     $("pOpen").textContent = state.openJoin ? "ON" : "off";
     $("codeWrap").style.display = state.openJoin ? "block" : "none";
     $("phase").className = "badge" + (state.locked ? " warn" : "");
+    const inRound = state.phase === "playing" || state.phase === "ended";
+    $("stats").style.display = inRound ? "block" : "none";
+    if (inRound) {
+      $("round").textContent = String(state.round);
+      $("timer").textContent = String(state.timeLeft ?? 0);
+      const kept = state.tokensTotal ? Math.round(((state.tokensTotal - state.tokensStolen) / state.tokensTotal) * 100) : 100;
+      $("kept").textContent = `${kept}%`;
+      const src = String(state.brainSource || state.brain || "").toUpperCase();
+      $("brain").textContent = `${String(state.brain).toUpperCase()}${src && src !== String(state.brain).toUpperCase() ? ` · ${src}` : ""}`;
+      $("threat").textContent = String(state.guardian?.threat ?? "low").toUpperCase();
+    }
+    if (state.phase === "playing") $("result").style.display = "none";
   };
   room.onStateChange(hud);
 
-  // ---------- presenter keys (PJ-4, Phase 1 subset) ----------
+  // ---------- results card (G-20) ----------
+  const showResult = (r: RoundResult) => {
+    const body = $("resultBody");
+    body.replaceChildren();
+    const h = document.createElement("h2");
+    h.className = r.guardianWon ? "won" : "lost";
+    h.textContent = r.guardianWon ? "The Guardian held!" : "The bugs got through!";
+    const line = document.createElement("div");
+    line.textContent = `Round ${r.round} · ${r.brain.toUpperCase()} brain · kept ${r.tokensKept}/${r.tokensTotal} tokens (${r.keptPct}%) · ${r.zaps} zap${r.zaps === 1 ? "" : "s"} · ${r.n} bug${r.n === 1 ? "" : "s"}`;
+    body.append(h, line);
+    if (r.topThieves.length) {
+      const t = document.createElement("table");
+      const cap = document.createElement("div"); cap.className = "quiet"; cap.textContent = "Top thieves";
+      r.topThieves.forEach((x, i) => {
+        const tr = t.insertRow();
+        tr.insertCell().textContent = `${i + 1}.`;
+        tr.insertCell().textContent = x.name;
+        tr.insertCell().textContent = `${x.score} token${x.score === 1 ? "" : "s"}`;
+      });
+      body.append(cap, t);
+    }
+    const acts = document.createElement("div");
+    acts.className = "quiet";
+    acts.textContent = "Guardian moves: " + Object.entries(r.actionCounts).filter(([, n]) => n > 0).map(([a, n]) => `${a} ${n}`).join(" · ");
+    body.append(acts);
+    $("result").style.display = "flex";
+  };
+  room.onMessage("roundResult", showResult);
+
+  // ---------- presenter keys (PJ-4) ----------
   if (role === "presenter") {
+    let resetArmedAt = 0;
     $("presenter").style.display = "block";
     window.addEventListener("keydown", (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; // held keys and browser shortcuts aren't commands
       const k = e.key.toLowerCase();
+      if (k === "1") room.send("presenter", { cmd: "start", brain: "random" });
+      if (k === "2") room.send("presenter", { cmd: "start", brain: "rules" });
+      if (k === "3") room.send("presenter", { cmd: "start", brain: "decision" });
+      if (k === "s") room.send("presenter", { cmd: "stop" });
+      if (k === "r") { // two presses within 2 s, so a stray key can't wipe the scores
+        if (Date.now() - resetArmedAt < 2000) { room.send("presenter", { cmd: "reset" }); resetArmedAt = 0; $("result").style.display = "none"; }
+        else resetArmedAt = Date.now();
+      }
+      if (k === "escape" || k === "enter") $("result").style.display = "none";
       if (k === "l") room.send("presenter", { cmd: "lock" });
       if (k === "j") room.send("presenter", { cmd: "openJoin" });
       if (k === "p") $("presenter").style.display = $("presenter").style.display === "none" ? "block" : "none";
