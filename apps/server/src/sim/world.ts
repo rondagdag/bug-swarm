@@ -52,13 +52,14 @@ const clamp = (v: number) => Math.max(-ARENA_HALF, Math.min(ARENA_HALF, v));
 
 /** Advance the world by dtMs (G-5, G-6, G-10). */
 export function step(w: World, dtMs: number) {
-  const t = w.now; // speed is decided at the start of the step, so a dash pressed now applies now
+  const t = w.now;
   w.now += dtMs;
-  const dt = dtMs / 1000;
   for (const b of w.bugs.values()) {
-    const speed = t < b.dashUntil ? BUG_DASH_SPEED : BUG_SPEED;
-    b.x = clamp(b.x + b.dx * speed * dt);
-    b.z = clamp(b.z + b.dz * speed * dt);
+    // A step that crosses dashUntil moves at dash speed only for the dash's remaining time.
+    const dashMs = Math.max(0, Math.min(dtMs, b.dashUntil - t));
+    const dist = (dashMs * BUG_DASH_SPEED + (dtMs - dashMs) * BUG_SPEED) / 1000;
+    b.x = clamp(b.x + b.dx * dist);
+    b.z = clamp(b.z + b.dz * dist);
   }
 }
 

@@ -112,6 +112,15 @@ try {
   const open = await fetch(`${url}/api/join?code=${lobby.roomCode}`);
   const openBody: any = open.ok ? await open.json() : {};
   check(open.ok && openBody.roomId === roomId, "open join returns the room for the typed code");
+  const codePhone = await new Client(url).joinById(roomId, { role: "bug", token: openBody.token });
+  await codePhone.leave();
+  presenter.send("presenter", { cmd: "openJoin" }); // off: code-join tokens must stop working
+  await sleep(200);
+  let staleJoin = true;
+  try { await new Client(url).joinById(roomId, { role: "bug", token: openBody.token }); } catch { staleJoin = false; }
+  check(!staleJoin, "a code-join token stops working once open join is off");
+  presenter.send("presenter", { cmd: "openJoin" });
+  await sleep(200);
   presenter.send("presenter", { cmd: "lock" });
   await sleep(200);
   let lockedJoin = true;
@@ -119,6 +128,14 @@ try {
   check(!lockedJoin, "a locked room rejects new phones");
   const lockedCode = await fetch(`${url}/api/join?code=${lobby.roomCode}`);
   check(lockedCode.status === 404, "a locked room hides its typed code");
+
+  // 6. Spectator seats are capped so they can't crowd out the presenter.
+  const spectators = [];
+  for (let i = 0; i < 8; i++) spectators.push(await new Client(url).joinById(roomId, { role: "spectator" }));
+  let ninth = true;
+  try { await new Client(url).joinById(roomId, { role: "spectator" }); } catch { ninth = false; }
+  check(spectators.length === 8 && !ninth, "the 9th spectator is turned away");
+  for (const s of spectators) await s.leave();
 
   for (const p of phones) await p.leave();
   await presenter.leave();

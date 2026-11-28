@@ -23,24 +23,36 @@ const serverUrl: string =
   import.meta.env.VITE_SERVER_URL ||
   (import.meta.env.DEV ? `${location.protocol}//${location.hostname}:2567` : location.origin);
 
-function notice(html: string | null) {
+/** `html` is trusted static markup; `detail` (e.g. a server error) is shown as plain text. */
+function notice(html: string | null, detail = "") {
   $("notice").style.display = html ? "flex" : "none";
-  if (html) $("noticeText").innerHTML = html;
+  if (!html) return;
+  $("noticeText").innerHTML = html;
+  if (detail) { const small = document.createElement("small"); small.textContent = detail; $("noticeText").append(document.createElement("br"), small); }
 }
+
+const ROOM_NOT_FOUND = 522; // MATCHMAKE_INVALID_ROOM_ID
+const isCode = (e: any, ...codes: number[]) => codes.includes(e?.code) || codes.includes(e?.status);
 
 async function connect(): Promise<{ room: Room; role: "presenter" | "spectator" }> {
   const client = new Client(serverUrl);
+  // An explicit spectator link wins over a presenter key cached in this tab.
+  if (spectateRoom) return { room: await client.joinById(spectateRoom, { role: "spectator" }), role: "spectator" };
   if (presenterKey) {
     const previous = sessionStorage.getItem(ROOM_STORE);
     if (previous) {
       try { return { room: await client.joinById(previous, { role: "presenter", key: presenterKey }), role: "presenter" }; }
-      catch { sessionStorage.removeItem(ROOM_STORE); }
+      catch (e) {
+        // Only a room that is really gone gets replaced; other errors keep the room ID for the next reload.
+        // 522 also means "room is locked" (all seats taken): that room still has the phones.
+        if (!isCode(e, ROOM_NOT_FOUND, 404) || /locked/i.test(String((e as any)?.message))) throw e;
+        sessionStorage.removeItem(ROOM_STORE);
+      }
     }
     const room = await client.create("arena", { role: "presenter", key: presenterKey });
     sessionStorage.setItem(ROOM_STORE, room.roomId);
     return { room, role: "presenter" };
   }
-  if (spectateRoom) return { room: await client.joinById(spectateRoom, { role: "spectator" }), role: "spectator" };
   throw new Error("no-role");
 }
 
@@ -55,8 +67,8 @@ async function main() {
     if (e?.message === "no-role")
       notice("Open this page with the presenter key:<br><code>/screen/#k=YOUR_KEY</code><br><br>or as a spectator:<br><code>/screen/?room=ROOM_ID</code>");
     else {
-      notice(`Could not connect to the game server.<br><small>${String(e?.message ?? e)}</small>`);
-      sessionStorage.removeItem(KEY_STORE);
+      notice("Could not connect to the game server. Reload to try again.", String(e?.message ?? e));
+      if (isCode(e, 403)) sessionStorage.removeItem(KEY_STORE); // only forget a key the server rejected
     }
     return;
   }
@@ -92,6 +104,7 @@ async function main() {
   if (role === "presenter") {
     $("presenter").style.display = "block";
     window.addEventListener("keydown", (e) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; // held keys and browser shortcuts aren't commands
       const k = e.key.toLowerCase();
       if (k === "l") room.send("presenter", { cmd: "lock" });
       if (k === "j") room.send("presenter", { cmd: "openJoin" });

@@ -10,24 +10,32 @@ import express from "express";
 import { defineServer, defineRoom } from "colyseus";
 import { ArenaRoom, roomCodes } from "./rooms/ArenaRoom.ts";
 import { config, checkConfig } from "./config.ts";
+import { FailureLimiter, ipKey } from "./security.ts";
 
 checkConfig();
 const here = dirname(fileURLToPath(import.meta.url));
 const projectorDist = resolve(here, "../../projector/dist");
 const phoneDist = resolve(here, "../../phone/dist");
+// Failed code guesses per IP. Only failures count, so a venue sharing one NAT address isn't blocked by successful joins.
+const codeGuesses = new FailureLimiter(20, 10 * 60_000);
+// Backstop for attackers spread over many addresses: code join pauses for everyone (QR links still work).
+const allGuesses = new FailureLimiter(500, 10 * 60_000);
 
 const server = defineServer({
   rooms: { arena: defineRoom(ArenaRoom) },
   express: (app) => {
     app.disable("x-powered-by");
+    app.set("trust proxy", config.trustProxy);
     app.get("/health", (_req, res) => { res.json({ ok: true }); });
 
     // Open join by typed room code (NET-2): only works while the presenter allows it.
     app.get("/api/join", (req, res) => {
+      const ip = ipKey(req.ip ?? "?"), now = Date.now();
+      if (codeGuesses.blocked(ip, now) || allGuesses.blocked("*", now)) { res.status(429).json({ error: "Too many tries. Wait a few minutes." }); return; }
       const code = String(req.query.code ?? "").toUpperCase().slice(0, 4);
       const entry = roomCodes.get(code);
       const token = entry?.room.tokenForOpenJoin();
-      if (!entry || !token) { res.status(404).json({ error: "No open room with that code." }); return; }
+      if (!entry || !token) { codeGuesses.fail(ip, now); allGuesses.fail("*", now); res.status(404).json({ error: "No open room with that code." }); return; }
       res.json({ roomId: entry.roomId, token });
     });
 

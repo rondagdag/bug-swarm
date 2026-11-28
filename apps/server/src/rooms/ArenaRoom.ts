@@ -26,6 +26,7 @@ const STATUS_HZ = 5;
 const PING_MS = 1500;
 const PING_COOLDOWN_MS = 5000;
 const MAX_REROLLS = 5;
+const MAX_SPECTATORS = 8; // of the 10 extra seats; the rest stay free for the presenter
 
 /** Room code -> room ID, for "open join" by typed code (NET-2). */
 export const roomCodes = new Map<string, { roomId: string; room: ArenaRoom }>();
@@ -37,6 +38,8 @@ export class ArenaRoom extends Room {
   private rng = seededRng(Date.now() & 0xffffffff);
   private meta = new Map<string, BugMeta>();
   private nextIdentity = 0;
+  /** Bumped when open join turns off, so tokens handed out by /api/join stop working. */
+  private openJoinEpoch = 0;
 
   onCreate(options: { role?: string; key?: string }) {
     // Only the presenter can create a room (NET-1).
@@ -70,10 +73,16 @@ export class ArenaRoom extends Room {
       if (!safeEqual(String(options.key ?? ""), config.presenterKey)) throw new ServerError(403, "Wrong presenter key.");
       return { role };
     }
-    if (role === "spectator") return { role };
+    if (role === "spectator") {
+      if (this.clients.filter((c) => (c.auth as Auth | undefined)?.role === "spectator").length >= MAX_SPECTATORS)
+        throw new ServerError(429, "Too many spectators.");
+      return { role };
+    }
     if (role === "bug") {
       if (this.state.locked) throw new ServerError(423, "The room is locked.");
-      if (!verifyJoinToken(this.roomId, options.token, config.joinSecret)) throw new ServerError(403, "Invalid join link.");
+      const qrLink = verifyJoinToken(this.roomId, options.token, config.joinSecret);
+      const codeJoin = this.state.openJoin && verifyJoinToken(this.openJoinId(), options.token, config.joinSecret);
+      if (!qrLink && !codeJoin) throw new ServerError(403, "Invalid join link.");
       if (this.meta.size >= config.maxClients) throw new ServerError(429, "The room is full.");
       return { role };
     }
@@ -86,13 +95,24 @@ export class ArenaRoom extends Room {
     // filtered collections must be added to the view explicitly, as must new ones (see joinBug).
     client.view = new StateView();
     client.view.add(this.state);
-    for (const bug of this.state.bugs.values()) client.view.add(bug);
+    this.addAllBugs(client);
     if (auth.role === "presenter") client.send("lobby", this.lobbyInfo());
   }
 
   async onDrop(client: Client) {
-    // Phones survive an app switch or network blip (PH-7).
+    const role = (client.auth as Auth | undefined)?.role;
+    // Phones survive an app switch or network blip (PH-7); so does the projector mid-talk.
+    // Spectators just reload, so they don't hold a seat.
+    if (role === "spectator") return;
+    setInput(this.world, client.sessionId, 0, 0, false); // don't keep running while the phone is away
     try { await this.allowReconnection(client, 30); } catch { this.removeBug(client.sessionId); }
+  }
+
+  onReconnect(client: Client) {
+    const bug = this.state.bugs.get(client.sessionId);
+    if (bug) client.send("you", { name: bug.name, color: bug.color, shape: bug.shape });
+    // The restored view misses bugs that joined while this viewer was away (joinBug only walks this.clients).
+    else this.addAllBugs(client);
   }
 
   onLeave(client: Client) {
@@ -110,9 +130,15 @@ export class ArenaRoom extends Room {
     return { roomCode: this.state.roomCode, joinPath: `${base}/?r=${encodeURIComponent(this.roomId)}&j=${token}`, hasPhoneUrl: !!config.phoneUrl };
   }
 
-  /** Used by GET /api/join?code=ABCD while open join is on. */
+  /** Used by GET /api/join?code=ABCD while open join is on. Differs from the QR token and rotates (see openJoinEpoch). */
   tokenForOpenJoin(): string | null {
-    return this.state.openJoin && !this.state.locked && config.joinSecret ? joinToken(this.roomId, config.joinSecret) : null;
+    return this.state.openJoin && !this.state.locked && config.joinSecret ? joinToken(this.openJoinId(), config.joinSecret) : null;
+  }
+
+  private openJoinId() { return `${this.roomId}:open:${this.openJoinEpoch}`; }
+
+  private addAllBugs(viewer: Client) {
+    for (const bug of this.state.bugs.values()) viewer.view?.add(bug);
   }
 
   // ---------- bugs ----------
@@ -173,7 +199,10 @@ export class ArenaRoom extends Room {
     if ((client.auth as Auth | undefined)?.role !== "presenter" || !msg || typeof msg !== "object") return;
     switch (msg.cmd) {
       case "lock": this.state.locked = !this.state.locked; break;
-      case "openJoin": this.state.openJoin = !this.state.openJoin; break;
+      case "openJoin":
+        this.state.openJoin = !this.state.openJoin;
+        if (!this.state.openJoin) this.openJoinEpoch++;
+        break;
       default: break; // round control, brains and coach arrive in later phases
     }
     client.send("lobby", this.lobbyInfo());

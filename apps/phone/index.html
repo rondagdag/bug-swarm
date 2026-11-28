@@ -52,13 +52,13 @@
     <!-- Controller -->
     <section id="sPlay" class="screen">
       <div id="head">
-        <div id="swatch" aria-hidden="true"></div>
+        <div id="swatch" role="img" aria-label="your bug"></div>
         <div><div id="name">…</div><div id="status">connecting…</div></div>
         <div id="score" aria-label="Your score">0</div>
       </div>
       <div id="banner"></div>
       <div id="pad">
-        <div id="stick" aria-label="Movement joystick"><div class="hint">drag to move</div><div id="knob"></div></div>
+        <div id="stick" tabindex="0" role="application" aria-label="Movement: drag, or use the arrow keys"><div class="hint">drag to move</div><div id="knob"></div></div>
         <div id="actions">
           <button id="dash">BYTE<div class="cool"></div></button>
           <button id="ping">📍 Find me</button>

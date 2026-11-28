@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { zoneOf } from "@bugswarm/shared";
-import { joinToken, RateLimiter, randomRoomCode, safeEqual, sanitizeInput, verifyJoinToken } from "./security.ts";
+import { FailureLimiter, ipKey, joinToken, RateLimiter, randomRoomCode, safeEqual, sanitizeInput, verifyJoinToken } from "./security.ts";
 import { addBug, createWorld, seededRng, setInput, step } from "./sim/world.ts";
 
 describe("join tokens (NET-2)", () => {
@@ -61,6 +61,30 @@ describe("zones (G-3)", () => {
   });
 });
 
+describe("failed code lookups", () => {
+  it("block a key after max failures until the window ends", () => {
+    const l = new FailureLimiter(3, 1000);
+    for (let i = 0; i < 3; i++) { expect(l.blocked("ip", 0)).toBe(false); l.fail("ip", 0); }
+    expect(l.blocked("ip", 500)).toBe(true);
+    expect(l.blocked("other", 500)).toBe(false);
+    expect(l.blocked("ip", 1000)).toBe(false);
+  });
+  it("key IPv6 by /64 whatever the notation, IPv4 by address", () => {
+    expect(ipKey("2001:db8:0:0:a:b:c:d")).toBe("2001:db8:0:0::/64");
+    expect(ipKey("2001:db8::a:b:c:d")).toBe("2001:db8:0:0::/64");
+    expect(ipKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(ipKey("2001:db8:1:2::9")).toBe("2001:db8:1:2::/64");
+    expect(ipKey("203.0.113.5")).toBe("203.0.113.5");
+    expect(ipKey("::ffff:203.0.113.5")).toBe("::ffff:203.0.113.5");
+  });
+  it("stays bounded", () => {
+    const l = new FailureLimiter(1, 1000, 2);
+    l.fail("a", 0); l.fail("b", 0); l.fail("c", 0); // third key clears the map
+    expect(l.blocked("a", 0)).toBe(false);
+    expect(l.blocked("c", 0)).toBe(true);
+  });
+});
+
 describe("room codes", () => {
   it("are 4 letters without I or O", () => {
     for (let i = 0; i < 200; i++) expect(randomRoomCode()).toMatch(/^[A-HJ-NP-Z]{4}$/);
@@ -84,6 +108,14 @@ describe("sim movement (G-5, G-6, G-10)", () => {
     expect(b.x - before).toBeCloseTo(0.6);
     step(w, 60_000);
     expect(b.x).toBe(20);
+  });
+  it("moves at dash speed only for the dash's remaining time within a long step", () => {
+    const w = createWorld();
+    const b = addBug(w, "a", seededRng(1));
+    b.x = 0; b.z = 0;
+    setInput(w, "a", 1, 0, true);
+    step(w, 500); // 400 ms at 12 m/s + 100 ms at 6 m/s
+    expect(b.x).toBeCloseTo(5.4);
   });
   it("is deterministic for a seed", () => {
     const a = addBug(createWorld(), "x", seededRng(7));

@@ -15,7 +15,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { ARENA_HALF, EXIT, RACKS } from "@bugswarm/shared";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
-interface View { mesh: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string }
+interface View { mesh: Mesh; shape: Shape; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string }
 
 export function createScene(canvas: HTMLCanvasElement) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
@@ -93,13 +93,17 @@ export function createScene(canvas: HTMLCanvasElement) {
     state?.bugs?.forEach((bug: any, id: string) => {
       seen.add(id);
       let v = views.get(id);
-      if (!v) {
-        const shape = (bug.shape as Shape) in templates ? (bug.shape as Shape) : "sphere";
+      const shape = (bug.shape as Shape) in templates ? (bug.shape as Shape) : "sphere";
+      if (!v || v.shape !== shape) {
+        // New bug, or a reroll changed its shape: (re)build the mesh where the old one stood.
         const mesh = templates[shape].clone(`bug-${id}`)!;
         mesh.setEnabled(true);
-        mesh.position.set(bug.xd / 10, 0.5, bug.zd / 10);
-        v = { mesh, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name };
-        views.set(id, v);
+        if (v) { mesh.position.copyFrom(v.mesh.position); v.mesh.dispose(); v.mesh = mesh; v.shape = shape; }
+        else {
+          mesh.position.set(bug.xd / 10, 0.5, bug.zd / 10);
+          v = { mesh, shape, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name };
+          views.set(id, v);
+        }
       }
       v.mesh.material = colorMat(bug.color);
       v.name = bug.name;

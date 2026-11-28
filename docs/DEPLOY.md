@@ -34,7 +34,7 @@ az containerapp up \
   --location <region-near-the-venue> \
   --source . \
   --ingress external --target-port 8080 \
-  --env-vars ADMIN_KEY=<presenter-key> JOIN_SECRET=<long-random-string> PHONE_URL=
+  --env-vars ADMIN_KEY=<presenter-key> JOIN_SECRET=<long-random-string> PHONE_URL= TRUST_PROXY=1
 ```
 
 Then open `https://<app-url>/screen/#k=<presenter-key>`.

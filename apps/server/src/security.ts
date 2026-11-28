@@ -2,7 +2,7 @@
  * Join tokens, presenter key checks and input validation (SPEC NET-2, NET-3, NET-8).
  * Pure functions: no Colyseus imports, unit-tested in security.test.ts.
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type { InputMsg } from "@bugswarm/shared";
 
 /** Constant-time string comparison. Empty secrets never match. */
@@ -57,6 +57,39 @@ export class RateLimiter {
 }
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I or O
-export function randomRoomCode(rng: () => number = Math.random): string {
-  return Array.from({ length: 4 }, () => CODE_ALPHABET[Math.floor(rng() * CODE_ALPHABET.length)]).join("");
+/** Room codes guard open join, so they come from the CSPRNG unless a test passes an rng. */
+export function randomRoomCode(rng?: () => number): string {
+  const n = CODE_ALPHABET.length;
+  return Array.from({ length: 4 }, () => CODE_ALPHABET[rng ? Math.floor(rng() * n) : randomInt(n)]).join("");
+}
+
+/** Throttle key for an IP: IPv4 as is, IPv6 by its /64 (one home connection owns a whole /64). */
+export function ipKey(ip: string): string {
+  if (!ip.includes(":") || ip.includes(".")) return ip; // IPv4, or IPv4-mapped IPv6
+  const [head, tail] = ip.split("::");
+  const h = head ? head.split(":") : [], t = tail ? tail.split(":") : [];
+  const groups = [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":") + "::/64";
+}
+
+/**
+ * Fixed-window counter per key (e.g. failed room-code guesses per IP). Memory is bounded:
+ * the map is cleared when it grows past `maxKeys`, which only resets everyone's window early.
+ */
+export class FailureLimiter {
+  private hits = new Map<string, { n: number; resetAt: number }>();
+  constructor(private max: number, private windowMs: number, private maxKeys = 10_000) {}
+  blocked(key: string, now: number): boolean {
+    const h = this.hits.get(key);
+    return !!h && now < h.resetAt && h.n >= this.max;
+  }
+  fail(key: string, now: number) {
+    let h = this.hits.get(key);
+    if (!h || now >= h.resetAt) {
+      if (this.hits.size >= this.maxKeys) this.hits.clear();
+      h = { n: 0, resetAt: now + this.windowMs };
+      this.hits.set(key, h);
+    }
+    h.n++;
+  }
 }
