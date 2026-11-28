@@ -65,5 +65,6 @@ export const ArenaState = schema({
   racks: t.array(Rack).view(),
   guardian: t.ref(Guardian).view(),
   roomCode: t.string().default(""),
+  simNow: t.number().default(0).view(), // sim ms, so the projector can compare respawnAt / firewalledUntil / readyAt
 }, "ArenaState");
 export type ArenaState = SchemaType<typeof ArenaState>;

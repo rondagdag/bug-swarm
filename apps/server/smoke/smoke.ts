@@ -20,7 +20,7 @@ let failures = 0;
 const check = (ok: boolean, label: string) => { console.log(`${ok ? "PASS" : "FAIL"}  ${label}`); if (!ok) failures++; };
 
 const server = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
-  env: { ...process.env, PORT: String(PORT), ADMIN_KEY: KEY, JOIN_SECRET: SECRET, PHONE_URL: "http://phones.test" },
+  env: { ...process.env, PORT: String(PORT), ADMIN_KEY: KEY, JOIN_SECRET: SECRET, PHONE_URL: "http://phones.test", ROUND_SECONDS: "4" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 server.stderr.on("data", (d) => process.env.DEBUG && process.stderr.write(d));
@@ -136,6 +136,25 @@ try {
   try { await new Client(url).joinById(roomId, { role: "spectator" }); } catch { ninth = false; }
   check(spectators.length === 8 && !ninth, "the 9th spectator is turned away");
   for (const s of spectators) await s.leave();
+
+  // 6. A full round: presenter starts, racks fill, the round ends with results for everyone (G-16..G-20).
+  const results: any[] = [], roundEnds: any[] = [];
+  presenter.onMessage("roundResult", (m) => results.push(m));
+  phones.forEach((p) => p.onMessage("roundEnd", (m) => roundEnds.push(m)));
+  presenter.send("presenter", { cmd: "start", brain: "rules" });
+  await sleep(400);
+  check(projState.phase === "playing" && projState.tokensTotal > 0, `round starts with ${projState.tokensTotal} tokens for ${projState.nBugs} bugs`);
+  check(projState.racks.every((r: any) => r.tokens === r.tokensStart && r.tokens > 0), "every rack is full at the start");
+  await sleep(4500);
+  check(projState.phase === "ended", "round ends on time");
+  check(results.length === 1 && typeof results[0].keptPct === "number" && results[0].actionCounts?.guard > 0,
+    `projector gets the round result (kept ${results[0]?.keptPct}%, guardian ${results[0]?.guardianWon ? "won" : "lost"})`);
+  check(roundEnds.length === phones.length, `every phone gets its round end (${roundEnds.length}/${phones.length})`);
+  presenter.send("presenter", { cmd: "start", brain: "rules" });
+  await sleep(300);
+  presenter.send("presenter", { cmd: "stop" });
+  await sleep(300);
+  check(projState.phase === "lobby" && results.length === 1, "stop returns to the lobby without a result");
 
   for (const p of phones) await p.leave();
   await presenter.leave();

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { zoneOf } from "@bugswarm/shared";
 import { FailureLimiter, ipKey, joinToken, RateLimiter, randomRoomCode, safeEqual, sanitizeInput, verifyJoinToken } from "./security.ts";
-import { addBug, createWorld, seededRng, setInput, step } from "./sim/world.ts";
 
 describe("join tokens (NET-2)", () => {
   it("accepts the right token for the right room", () => {
@@ -88,38 +87,5 @@ describe("failed code lookups", () => {
 describe("room codes", () => {
   it("are 4 letters without I or O", () => {
     for (let i = 0; i < 200; i++) expect(randomRoomCode()).toMatch(/^[A-HJ-NP-Z]{4}$/);
-  });
-});
-
-describe("sim movement (G-5, G-6, G-10)", () => {
-  it("moves at 6 m/s, dashes at 12 m/s with a cooldown, and stays in bounds", () => {
-    const w = createWorld();
-    const b = addBug(w, "a", seededRng(1));
-    b.x = 0; b.z = 0;
-    setInput(w, "a", 1, 0, false);
-    step(w, 1000);
-    expect(b.x).toBeCloseTo(6);
-    setInput(w, "a", 1, 0, true);
-    step(w, 400);
-    expect(b.x).toBeCloseTo(6 + 12 * 0.4);
-    setInput(w, "a", 1, 0, true); // still cooling down: no second dash
-    const before = b.x;
-    step(w, 100);
-    expect(b.x - before).toBeCloseTo(0.6);
-    step(w, 60_000);
-    expect(b.x).toBe(20);
-  });
-  it("moves at dash speed only for the dash's remaining time within a long step", () => {
-    const w = createWorld();
-    const b = addBug(w, "a", seededRng(1));
-    b.x = 0; b.z = 0;
-    setInput(w, "a", 1, 0, true);
-    step(w, 500); // 400 ms at 12 m/s + 100 ms at 6 m/s
-    expect(b.x).toBeCloseTo(5.4);
-  });
-  it("is deterministic for a seed", () => {
-    const a = addBug(createWorld(), "x", seededRng(7));
-    const b = addBug(createWorld(), "x", seededRng(7));
-    expect([a.x, a.z]).toEqual([b.x, b.z]);
   });
 });

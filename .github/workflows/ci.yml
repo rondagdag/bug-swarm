@@ -21,6 +21,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run smoke
+      - run: npm run bench -- --n 20,100 --seeds 3 --seconds 30
       - run: npm run build
       - name: No secrets in client bundles (NFR-4)
         run: "! grep -rEl 'AZURE_API_KEY|ADMIN_KEY|JOIN_SECRET' apps/projector/dist apps/phone/dist"

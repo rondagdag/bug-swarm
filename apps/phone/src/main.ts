@@ -66,6 +66,12 @@ function play(room: Room) {
   });
   room.onMessage("status", (s: PhoneStatus & { now: number }) => { status = s; statusAt = performance.now(); render(); });
   room.onMessage("*", () => {});
+  let lastRound: { guardianWon: boolean; keptPct: number; yourTokens: number } | null = null;
+  room.onMessage("roundEnd", (m: { guardianWon: boolean; keptPct: number; yourTokens: number }) => {
+    lastRound = m;
+    navigator.vibrate?.([60, 40, 60]);
+    render();
+  });
 
   const banner = (text: string | null) => { $("banner").style.display = text ? "block" : "none"; $("banner").textContent = text ?? ""; };
   const r: any = room;
@@ -89,10 +95,14 @@ function play(room: Room) {
     if (!status.alive) parts.push(`zapped — back in ${Math.max(0, Math.ceil((status.respawnAt - simNow) / 1000))}s`);
     else if (status.carrying) parts.push("carrying a token → exit!");
     else if (status.channelPct > 0) parts.push(`grabbing… ${status.channelPct}%`);
-    else parts.push(status.phase === "lobby" ? "lobby — move around!" : "go steal a token");
+    else if (status.phase === "playing") parts.push(`go steal a token · ${status.timeLeft}s`);
+    else if (status.phase === "ended" && lastRound)
+      parts.push(`${lastRound.guardianWon ? "Guardian held" : "Bugs win!"} · you stole ${lastRound.yourTokens}`);
+    else parts.push("lobby — move around!");
     if (status.nearRack) parts.push(`near ${status.nearRack.replace("_", " ")}`);
     $("status").textContent = parts.join(" · ");
     ($("reroll") as HTMLButtonElement).style.display = status.phase === "lobby" ? "" : "none";
+    if (status.phase === "playing") lastRound = null;
   }
 
   // Dash cooldown ring.
