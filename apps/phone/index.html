@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- No pinch or double-tap zoom (PH-5) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0d12" />
+    <title>Bug Swarm</title>
+    <style>
+      :root { --ink: #f4f4f5; --quiet: #a1a1aa; --bg: #0b0d12; --panel: #17191f; --accent: #56b4e9; --warn: #e69f00; }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overflow: hidden; }
+      .screen { position: fixed; inset: 0; display: none; flex-direction: column; padding: max(14px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom)); }
+      .screen.on { display: flex; }
+      .center { align-items: center; justify-content: center; text-align: center; gap: 14px; }
+      h1 { margin: 0; font-size: 28px; }
+      .quiet { color: var(--quiet); font-size: 14px; }
+      button { font: inherit; color: var(--ink); background: var(--panel); border: 2px solid #2f3340; border-radius: 14px; padding: 12px 18px; }
+      button:active { transform: scale(0.97); }
+      input { font: inherit; font-size: 32px; letter-spacing: 10px; text-align: center; width: 200px; padding: 10px; border-radius: 12px; border: 2px solid #2f3340; background: var(--panel); color: var(--ink); text-transform: uppercase; }
+      #head { display: flex; align-items: center; gap: 12px; }
+      #swatch { width: 44px; height: 44px; flex: none; display: grid; place-items: center; font-size: 26px; border-radius: 10px; background: var(--panel); }
+      #name { font-size: 20px; font-weight: 700; line-height: 1.2; }
+      #status { font-size: 16px; color: var(--quiet); }
+      #score { margin-left: auto; font-size: 28px; font-weight: 800; }
+      #pad { flex: 1; display: flex; gap: 14px; margin-top: 14px; min-height: 0; }
+      #stick { flex: 1.3; position: relative; border-radius: 22px; background: var(--panel); border: 2px dashed #2f3340; }
+      #stick .hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--quiet); font-size: 15px; pointer-events: none; }
+      #knob { position: absolute; width: 74px; height: 74px; margin: -37px 0 0 -37px; border-radius: 50%; background: var(--accent); opacity: 0; pointer-events: none; }
+      #actions { flex: 1; display: flex; flex-direction: column; gap: 14px; }
+      #dash { flex: 2; font-size: 30px; font-weight: 800; background: #1f2937; border-color: var(--accent); position: relative; overflow: hidden; }
+      #dash .cool { position: absolute; left: 0; bottom: 0; height: 100%; width: 0; background: rgba(86,180,233,0.25); }
+      #dash.cooling { opacity: 0.55; }
+      #ping, #reroll { flex: 1; font-size: 18px; }
+      #banner { display: none; padding: 8px 12px; border-radius: 10px; background: var(--warn); color: #111; font-weight: 700; margin-top: 10px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <!-- Join / error -->
+    <section id="sJoin" class="screen center">
+      <h1>Bug Swarm</h1>
+      <div id="joinMsg" class="quiet">Scan the QR code on the big screen to join.</div>
+      <form id="codeForm" style="display:none; flex-direction:column; gap:10px; align-items:center">
+        <input id="codeInput" maxlength="4" autocomplete="off" autocapitalize="characters" inputmode="latin" aria-label="Room code" />
+        <button type="submit">Join</button>
+      </form>
+      <div id="inApp" class="quiet" style="display:none">Tip: if the controls feel stuck, open this page in your browser (⋯ → Open in browser).</div>
+      <div class="quiet">Anonymous. We keep a random bug ID for this session only.</div>
+    </section>
+
+    <!-- Controller -->
+    <section id="sPlay" class="screen">
+      <div id="head">
+        <div id="swatch" aria-hidden="true"></div>
+        <div><div id="name">…</div><div id="status">connecting…</div></div>
+        <div id="score" aria-label="Your score">0</div>
+      </div>
+      <div id="banner"></div>
+      <div id="pad">
+        <div id="stick" aria-label="Movement joystick"><div class="hint">drag to move</div><div id="knob"></div></div>
+        <div id="actions">
+          <button id="dash">BYTE<div class="cool"></div></button>
+          <button id="ping">📍 Find me</button>
+          <button id="reroll">🎲 New name</button>
+        </div>
+      </div>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

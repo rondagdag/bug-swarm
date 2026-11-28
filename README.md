@@ -4,7 +4,7 @@ A browser game for live talks. The audience joins on their phones as bugs and tr
 
 It's a demo of one pattern: a **fast decision model** for repeated, fixed-option choices, a **rules fallback** when the network fails, and a **slow agent** that reviews each round and proposes one improvement.
 
-> Status: Phase 0 (spike). Not playable yet. See the plan below.
+> Status: Phase 1. Phones join from a QR code and move their bugs on the big screen. Tokens, the Guardian's moves and the AI brains arrive in Phases 2–4.
 
 ## What's in here
 
@@ -13,14 +13,24 @@ It's a demo of one pattern: a **fast decision model** for repeated, fixed-option
 | `docs/SPEC.md` | Technical spec (v0.2). Requirement IDs like `G-7` or `AI-9` are used in issues, PRs and tests |
 | `docs/IMPLEMENTATION_PLAN.md` | Phases, dates, tasks and done criteria |
 | `packages/shared` | Game constants, balance formulas, types and names shared by every app |
-| `apps/server` | Node + TypeScript + Colyseus game server *(Phase 1+)* |
-| `apps/projector` | Babylon.js big-screen view *(Phase 1+)* |
-| `apps/phone` | Phone controller *(Phase 1+)* |
+| `apps/server` | Node + TypeScript + Colyseus game server, pure sim core in `src/sim` |
+| `apps/projector` | Babylon.js big-screen view, served at `/screen/` |
+| `apps/phone` | Phone controller, served at `/` |
 | `apps/coach` | .NET Agent Framework coach *(Phase 6)* |
 | `tools/latency-test` | Phase 0 spike: Decision latency + quality check |
 | `.github/project` | Milestones and issues for the plan, plus a script to create them |
 
-## Start here
+## Run it
+
+```bash
+npm install
+cp .env.example .env     # set ADMIN_KEY and JOIN_SECRET
+npm run dev              # then open http://localhost:5173/#k=<ADMIN_KEY>
+```
+
+Phones, spectators, tests and cloud deploy: [`docs/DEPLOY.md`](docs/DEPLOY.md).
+
+## Phase 0 spike
 
 Phase 0 checks whether Microsoft Decision is fast and sensible enough before any game code depends on it:
 

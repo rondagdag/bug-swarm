@@ -6,17 +6,22 @@
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
     "start": "tsx --env-file-if-exists=../../.env src/main.ts",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "smoke": "tsx smoke/smoke.ts"
   },
   "dependencies": {
-    "@azure/identity": "^4.5.0",
     "@bugswarm/shared": "0.1.0",
-    "@colyseus/schema": "^5.0.0",
-    "colyseus": "^0.18.0"
+    "@colyseus/schema": "^5.0.52",
+    "colyseus": "^0.18.12",
+    "express": "^5.1.0",
+    "tsx": "^4.19.0"
   },
   "devDependencies": {
+    "@colyseus/sdk": "^0.18.10",
+    "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
-    "tsx": "^4.19.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "vitest": "^3.2.0"
   }
 }

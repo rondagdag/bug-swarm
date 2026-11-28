@@ -8,7 +8,7 @@
     "apps/server",
     "apps/projector",
     "apps/phone",
-    "tools/*"
+    "tools/latency-test"
   ],
   "scripts": {
     "dev": "npm run dev --workspace @bugswarm/server & npm run dev --workspace @bugswarm/projector & npm run dev --workspace @bugswarm/phone & wait",
@@ -16,8 +16,9 @@
     "dev:projector": "npm run dev --workspace @bugswarm/projector",
     "dev:phone": "npm run dev --workspace @bugswarm/phone",
     "build": "npm run build --workspace @bugswarm/projector && npm run build --workspace @bugswarm/phone",
+    "start": "npm run start --workspace @bugswarm/server",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "bots": "npm run start --workspace @bugswarm/bots",
-    "latency": "npm run test:latency --workspace @bugswarm/latency-test"
+    "test": "npm run test --workspaces --if-present",
+    "smoke": "npm run smoke --workspace @bugswarm/server"
   }
 }

@@ -5,63 +5,65 @@
 import { schema, t, type SchemaType } from "@colyseus/schema";
 
 export const Bug = schema({
-  name: t.string(),
-  color: t.string(),
-  shape: t.string(),
-  xd: t.int16(),
-  zd: t.int16(),
-  carrying: t.boolean(),
-  channelPct: t.uint8(),     // 0..100
-  alive: t.boolean(),
-  respawnAt: t.number(),     // sim ms
-  score: t.uint16(),
-  pingUntil: t.number(),     // sim ms; projector pulses the bug until then
+  name: t.string().default(""),
+  color: t.string().default(""),
+  shape: t.string().default(""),
+  xd: t.int16().default(0),
+  zd: t.int16().default(0),
+  carrying: t.boolean().default(false),
+  channelPct: t.uint8().default(0),     // 0..100
+  alive: t.boolean().default(false),
+  respawnAt: t.number().default(0),     // sim ms
+  score: t.uint16().default(0),
+  pingUntil: t.number().default(0),     // sim ms; projector pulses the bug until then
 }, "Bug");
 export type Bug = SchemaType<typeof Bug>;
 
 export const Rack = schema({
-  id: t.string(),
-  xd: t.int16(),
-  zd: t.int16(),
-  tokens: t.uint16(),
-  tokensStart: t.uint16(),
-  firewalledUntil: t.number(),
+  id: t.string().default(""),
+  xd: t.int16().default(0),
+  zd: t.int16().default(0),
+  tokens: t.uint16().default(0),
+  tokensStart: t.uint16().default(0),
+  firewalledUntil: t.number().default(0),
 }, "Rack");
 export type Rack = SchemaType<typeof Rack>;
 
 export const Guardian = schema({
-  xd: t.int16(),
-  zd: t.int16(),
-  action: t.string(),
-  threat: t.string(),
-  pHunt: t.float32(),
-  pGuard: t.float32(),
-  pShockwave: t.float32(),
-  pFirewall: t.float32(),
-  pReboot: t.float32(),
-  shockwaveReadyAt: t.number(),
-  firewallReadyAt: t.number(),
-  lastShockwaveAt: t.number(),
-  breaker: t.string(),       // closed | open | half-open | budget | forced
+  xd: t.int16().default(0),
+  zd: t.int16().default(0),
+  action: t.string().default(""),
+  threat: t.string().default(""),
+  pHunt: t.float32().default(0),
+  pGuard: t.float32().default(0),
+  pShockwave: t.float32().default(0),
+  pFirewall: t.float32().default(0),
+  pReboot: t.float32().default(0),
+  shockwaveReadyAt: t.number().default(0),
+  firewallReadyAt: t.number().default(0),
+  lastShockwaveAt: t.number().default(0),
+  breaker: t.string().default(""),       // closed | open | half-open | budget | forced
 }, "Guardian");
 export type Guardian = SchemaType<typeof Guardian>;
 
 export const ArenaState = schema({
-  phase: t.string(),         // lobby | playing | ended
-  round: t.uint16(),
-  brain: t.string(),
-  brainSource: t.string(),
-  scoresKind: t.string(),    // probs | pickOnly | uniform
-  optionSet: t.string(),
-  timeLeft: t.float32(),
-  tokensTotal: t.uint16(),
-  tokensStolen: t.uint16(),
-  nBugs: t.uint16(),
-  locked: t.boolean(),
-  openJoin: t.boolean(),
-  bugs: t.map(Bug),
-  racks: t.array(Rack),
-  guardian: Guardian,
-  roomCode: t.string(),
+  phase: t.string().default(""),         // lobby | playing | ended
+  round: t.uint16().default(0),
+  brain: t.string().default(""),
+  brainSource: t.string().default(""),
+  scoresKind: t.string().default(""),    // probs | pickOnly | uniform
+  optionSet: t.string().default(""),
+  timeLeft: t.float32().default(0),
+  tokensTotal: t.uint16().default(0),
+  tokensStolen: t.uint16().default(0),
+  nBugs: t.uint16().default(0),
+  locked: t.boolean().default(false),
+  openJoin: t.boolean().default(false),
+  // World state: tagged .view(), so only clients whose StateView includes the
+  // ArenaState (projector, spectators) receive it. Phones get none of it (NET-6).
+  bugs: t.map(Bug).view(),
+  racks: t.array(Rack).view(),
+  guardian: t.ref(Guardian).view(),
+  roomCode: t.string().default(""),
 }, "ArenaState");
 export type ArenaState = SchemaType<typeof ArenaState>;
