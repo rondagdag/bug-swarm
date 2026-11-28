@@ -267,7 +267,8 @@ export class ArenaRoom extends Room {
     if (this.results.length > MAX_HISTORY) this.results.shift();
     for (const c of this.clients) {
       const sim = this.world.bugs.get(c.sessionId);
-      if (sim) c.send("roundEnd", { guardianWon: result.guardianWon, keptPct: result.keptPct, yourTokens: sim.roundScore });
+      // `at` (sim ms) lets the phone tell this apart from a stale "playing" status still in flight.
+      if (sim) c.send("roundEnd", { guardianWon: result.guardianWon, keptPct: result.keptPct, yourTokens: sim.roundScore, at: this.world.now });
       else c.send("roundResult", { ...result, history: this.results.slice(0, -1) });
     }
   }
@@ -329,7 +330,7 @@ export class ArenaRoom extends Room {
       if (!sim || !bug) continue;
       const zone = zoneOf(sim.x, sim.z);
       const status: PhoneStatus = {
-        alive: bug.alive, respawnAt: bug.respawnAt, carrying: bug.carrying, channelPct: bug.channelPct,
+        alive: bug.alive, entering: sim.entering, respawnAt: bug.respawnAt, carrying: bug.carrying, channelPct: bug.channelPct,
         dashReadyAt: sim.dashReadyAt, score: bug.score, phase: this.state.phase, timeLeft: this.state.timeLeft,
         nearRack: zone.startsWith("rack_") ? zone : null,
       };

@@ -25,6 +25,7 @@ export interface SimBug {
   channelMs: number;               // time spent standing at a rack (G-7)
   channelRack: string | null;
   alive: boolean;
+  entering: boolean;               // joined mid-round, waiting to enter (not zapped)
   respawnAt: number;               // sim ms
   score: number;                   // personal tokens delivered, all rounds
   roundScore: number;              // this round
@@ -87,10 +88,10 @@ export function addBug(w: World, id: string): SimBug {
   const p = spawnPoint(w.rng);
   const bug: SimBug = {
     id, x: p.x, z: p.z, dx: 0, dz: 0, dashUntil: 0, dashReadyAt: 0, carrying: false,
-    channelMs: 0, channelRack: null, alive: true, respawnAt: 0, score: 0, roundScore: 0,
+    channelMs: 0, channelRack: null, alive: true, entering: false, respawnAt: 0, score: 0, roundScore: 0,
   };
   // Joining mid-round spawns after the respawn delay (G-21).
-  if (w.phase === "playing") { bug.alive = false; bug.respawnAt = w.now + RESPAWN_SECONDS * 1000; }
+  if (w.phase === "playing") { bug.alive = false; bug.entering = true; bug.respawnAt = w.now + RESPAWN_SECONDS * 1000; }
   w.bugs.set(id, bug);
   return bug;
 }
@@ -143,7 +144,7 @@ export function endRound(w: World): RoundSummary {
 export function stopRound(w: World) {
   w.phase = "lobby";
   for (const r of w.racks) { r.tokens = 0; r.firewalledUntil = 0; }
-  for (const b of w.bugs.values()) { b.carrying = false; b.channelMs = 0; b.channelRack = null; b.alive = true; b.respawnAt = 0; }
+  for (const b of w.bugs.values()) { b.carrying = false; b.channelMs = 0; b.channelRack = null; b.alive = true; b.entering = false; b.respawnAt = 0; }
 }
 
 export function summarize(w: World): RoundSummary {
@@ -257,7 +258,7 @@ function pickupsAndDeliveries(w: World, dtMs: number) {
 
 function respawn(w: World, b: SimBug) {
   const p = spawnPoint(w.rng);
-  b.x = p.x; b.z = p.z; b.alive = true; b.respawnAt = 0; b.carrying = false; b.channelMs = 0; b.channelRack = null;
+  b.x = p.x; b.z = p.z; b.alive = true; b.entering = false; b.respawnAt = 0; b.carrying = false; b.channelMs = 0; b.channelRack = null;
 }
 
 // ---------- geometry helpers ----------

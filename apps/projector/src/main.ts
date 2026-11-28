@@ -92,6 +92,8 @@ async function main() {
 
   // ---------- state -> HUD ----------
   const state: any = room.state;
+  // Opt-in hook for end-to-end tests: exposes only state this page already renders.
+  if (new URLSearchParams(location.search).has("debug")) (window as any).__bs = { state, sessionId: room.sessionId };
   const hud = () => {
     $("players").textContent = `${state.nBugs ?? 0} bug${state.nBugs === 1 ? "" : "s"}`;
     $("phase").textContent = String(state.phase ?? "lobby").toUpperCase();
@@ -122,7 +124,7 @@ async function main() {
     h.className = r.guardianWon ? "won" : "lost";
     h.textContent = r.guardianWon ? "The Guardian held!" : "The bugs got through!";
     const line = document.createElement("div");
-    line.textContent = `Round ${r.round} · ${r.brain.toUpperCase()} brain · kept ${r.tokensKept}/${r.tokensTotal} tokens (${r.keptPct}%) · ${r.zaps} zaps · ${r.n} bugs`;
+    line.textContent = `Round ${r.round} · ${r.brain.toUpperCase()} brain · kept ${r.tokensKept}/${r.tokensTotal} tokens (${r.keptPct}%) · ${r.zaps} zap${r.zaps === 1 ? "" : "s"} · ${r.n} bug${r.n === 1 ? "" : "s"}`;
     body.append(h, line);
     if (r.topThieves.length) {
       const t = document.createElement("table");

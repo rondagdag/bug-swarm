@@ -104,9 +104,9 @@ export function createScene(canvas: HTMLCanvasElement) {
     Vector3.Project(p, Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()));
 
   /** Keeps an HTML label over a world position; null text removes it. */
-  function placeLabel(el: HTMLDivElement | null, text: string | null, at: Vector3, color: string): HTMLDivElement | null {
+  function placeLabel(el: HTMLDivElement | null, text: string | null, at: Vector3, color: string, below = false): HTMLDivElement | null {
     if (text === null) { el?.remove(); return null; }
-    if (!el) { el = document.createElement("div"); el.className = "label tag"; document.body.appendChild(el); }
+    if (!el) { el = document.createElement("div"); el.className = below ? "label tag below" : "label tag"; document.body.appendChild(el); }
     if (el.textContent !== text) el.textContent = text;
     el.style.color = color;
     const p = project(at);
@@ -188,8 +188,9 @@ export function createScene(canvas: HTMLCanvasElement) {
       guardian.position.x += (g.xd / 10 - guardian.position.x) * ease;
       guardian.position.z += (g.zd / 10 - guardian.position.z) * ease;
       guardian.material = threatMats[g.threat] ?? threatMats.low;
-      const above = guardian.position.add(new Vector3(0, 2, 0));
-      guardianLabel = placeLabel(guardianLabel, playing ? String(g.action).toUpperCase() : null, above, "#f4f4f5");
+      // Under the Guardian's feet: above it would collide with the token count of the rack it guards.
+      const feet = guardian.position.add(new Vector3(0, -1.3, 0));
+      guardianLabel = placeLabel(guardianLabel, playing ? String(g.action).toUpperCase() : null, feet, "#f4f4f5", true);
       if (g.lastShockwaveAt !== lastShock) {
         if (g.lastShockwaveAt > 0) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; }
         lastShock = g.lastShockwaveAt;

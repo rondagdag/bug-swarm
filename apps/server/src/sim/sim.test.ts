@@ -88,8 +88,10 @@ describe("rounds and balance (G-16..G-19, BAL-1..4)", () => {
     const w = quietRound(2);
     const late = addBug(w, "late");
     expect(late.alive).toBe(false);
+    expect(late.entering).toBe(true);   // the phone says "entering", not "zapped"
     step(w, 3000);
     expect(late.alive).toBe(true);
+    expect(late.entering).toBe(false);
   });
 });
 

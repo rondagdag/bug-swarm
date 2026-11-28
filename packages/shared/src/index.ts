@@ -118,7 +118,7 @@ export type PresenterMsg =
   | { cmd: "stop" | "forceOffline" | "lock" | "openJoin" | "approve" | "reject" | "raiseBudget" | "reset" };
 
 export interface PhoneStatus {
-  alive: boolean; respawnAt: number; carrying: boolean; channelPct: number;
+  alive: boolean; entering?: boolean; respawnAt: number; carrying: boolean; channelPct: number;
   dashReadyAt: number; score: number; phase: string; timeLeft: number; nearRack: string | null;
 }
 
