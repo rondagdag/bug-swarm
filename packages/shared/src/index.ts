@@ -1,0 +1,153 @@
+/**
+ * Shared contract between the server, sim core, projector, phones and tools.
+ * Mirrors docs/SPEC.md v0.2. Values marked (tune) are set by the balance sweep (BAL-6).
+ */
+
+// ---------- arena (G-1..G-4) ----------
+export const ARENA_HALF = 20;
+export const EXIT = { x: 0, z: -19 } as const;
+export const SPAWN_Z = -18;
+export const RACKS = [
+  { id: "rack_1", x: -10, z: 8 },
+  { id: "rack_2", x: 0, z: 12 },
+  { id: "rack_3", x: 10, z: 8 },
+] as const;
+export const RACK_ZONE_RADIUS = 6;
+export const ATTACK_RADIUS = 4;
+
+export const ZONES = ["rack_1", "rack_2", "rack_3", "exit_lane", "open"] as const;
+export type Zone = (typeof ZONES)[number];
+
+export function zoneOf(x: number, z: number): Zone {
+  for (const r of RACKS) if (Math.hypot(x - r.x, z - r.z) <= RACK_ZONE_RADIUS) return r.id;
+  if (z < -10) return "exit_lane";
+  return "open";
+}
+
+// ---------- balance scaling (BAL-1..4) ----------
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+export interface Balance { tokensPerRack: number; zapRadius: number; shockwaveRadius: number; rebootPerSecond: number }
+export function balanceFor(nBugs: number): Balance {
+  const n = Math.max(5, nBugs);
+  return {
+    tokensPerRack: clamp(Math.round(8 + 0.6 * n), 20, 200),            // (tune)
+    zapRadius: clamp(1.8 * Math.sqrt(n / 30), 1.8, 4.0),               // (tune)
+    shockwaveRadius: clamp(6 * Math.sqrt(n / 30), 6, 10),              // (tune)
+    rebootPerSecond: Math.max(1, Math.round(n / 25)),                  // (tune)
+  };
+}
+
+// ---------- rules (G-5..G-21) ----------
+export const ROUND_SECONDS = 90;
+export const GUARDIAN_WIN_KEEP_PCT = 60;
+export const RESPAWN_SECONDS = 3;
+export const BUG_SPEED = 6;
+export const BUG_CARRY_SPEED = 4;            // (tune)
+export const BUG_DASH_SPEED = 12;
+export const DASH_SECONDS = 0.4;
+export const DASH_COOLDOWN_SECONDS = 3;
+export const PICKUP_RANGE = 1.5;
+export const PICKUP_CHANNEL_SECONDS = 0.75;  // (tune)
+export const DELIVERY_RANGE = 1.5;
+export const GUARDIAN_SPEED = 7;
+export const GUARDIAN_START = { x: 0, z: 4 } as const;
+export const SHOCKWAVE_COOLDOWN = 8;
+export const FIREWALL_SECONDS = 4;
+export const FIREWALL_COOLDOWN = 10;
+export const SIM_STEP_MS = 50;
+
+// ---------- the Guardian's fixed options (what Decision scores) ----------
+export const ACTIONS = ["hunt", "guard", "shockwave", "firewall", "reboot"] as const;
+export type Action = (typeof ACTIONS)[number];
+
+/** Option set v1. Coach-approved changes create new versions (CO-5). */
+export interface OptionSet { id: string; instructions: string; criteria: Record<Action, string> }
+export const OPTION_SET_V1: OptionSet = {
+  id: "v1",
+  instructions: "You are the Guardian defending three server racks from a swarm of bugs. Pick the best action right now.",
+  criteria: {
+    hunt: "Chase the zone with the most bugs and zap them on contact",
+    guard: "Move to the rack with the most attackers and zap them on contact",
+    shockwave: "Zap every bug within the shockwave radius at once; long cooldown",
+    firewall: "Lock the most-attacked rack for 4 seconds so no tokens can be taken there",
+    reboot: "Stand still and return stolen tokens to the emptiest rack",
+  },
+};
+
+export const THREATS = ["low", "medium", "high"] as const;
+export type Threat = (typeof THREATS)[number];
+
+export type ActionScores = Record<Action, number>;
+export type ScoresKind = "probs" | "pickOnly" | "uniform";
+export type BrainName = "random" | "rules" | "decision";
+export type BrainSource = BrainName | "fallback";
+export type BreakerState = "closed" | "open" | "half-open" | "budget" | "forced";
+
+/** Brain input (AI-15). */
+export interface GuardianView {
+  round_seconds_left: number;
+  n_bugs: number;
+  tokens_kept_pct: number;
+  guardian: {
+    zone: Zone;
+    current_action: Action;
+    shockwave_cooldown_s: number;
+    firewall_cooldown_s: number;
+    bugs_within_zap: number;
+    bugs_within_shockwave: number;
+  };
+  racks: {
+    id: string;
+    tokens_left: number;
+    tokens_left_pct: number;
+    attackers: number;
+    channeling: number;
+    firewalled: boolean;
+    distance_from_guardian: number;
+  }[];
+  carriers: { count: number; nearest_to_exit_m: number | null; nearest_to_guardian_m: number | null };
+  bugs_by_zone: Record<Zone, number>;
+  available_actions: Action[];
+}
+
+// ---------- messages (§7.4) ----------
+export interface InputMsg { dx: number; dz: number; dash?: boolean }
+
+export type PresenterMsg =
+  | { cmd: "start"; brain: BrainName }
+  | { cmd: "stop" | "forceOffline" | "lock" | "openJoin" | "approve" | "reject" | "raiseBudget" | "reset" };
+
+export interface PhoneStatus {
+  alive: boolean; respawnAt: number; carrying: boolean; channelPct: number;
+  dashReadyAt: number; score: number; phase: string; timeLeft: number; nearRack: string | null;
+}
+
+export interface RoundResult {
+  round: number; brain: BrainName; optionSet: string; n: number; seed: number;
+  tokensTotal: number; tokensKept: number; keptPct: number; guardianWon: boolean;
+  zaps: number; actionCounts: Record<Action, number>;
+  decisionCalls: number; decisionFailures: number;
+  decisionP50Ms: number | null; decisionP95Ms: number | null;
+  fallbackShare: number; valid: boolean;
+  topThieves: { name: string; score: number }[];
+}
+
+export interface CoachProposal { kind: "criteria" | "instructions"; action?: Action; before: string; after: string }
+export interface CoachMsg { round: number; text: string; source: "coach" | "offline"; proposal: CoachProposal | null }
+
+// ---------- identity (no free text; no real first names) ----------
+const ADJ = [
+  "Null", "Racy", "Leaky", "Flaky", "Async", "Legacy", "Zombie", "Dangling", "Recursive", "Stale",
+  "Greedy", "Lazy", "Spooky", "Hotfix", "Undefined", "Orphan", "Rogue", "Sneaky", "Turbo", "Glitchy",
+];
+const NOUN = [
+  "Pointer", "Gremlin", "Goblin", "Raccoon", "Ferret", "Gecko", "Pixie", "Phantom", "Bandit", "Sprite",
+  "Mantis", "Beetle", "Moth", "Hamster", "Otter", "Wombat", "Weasel", "Imp", "Packet", "Thread",
+];
+export function randomBugName(rng: () => number = Math.random): string {
+  return `${ADJ[Math.floor(rng() * ADJ.length)]} ${NOUN[Math.floor(rng() * NOUN.length)]}`;
+}
+/** 8 colors × 4 shapes = 32 identities (NFR-7). Okabe-Ito palette + extras. */
+export const BUG_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#FFFFFF"];
+export const BUG_SHAPES = ["sphere", "cube", "cone", "ring"] as const;
+export type BugShape = (typeof BUG_SHAPES)[number];

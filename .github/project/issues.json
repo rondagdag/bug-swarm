@@ -1,0 +1,75 @@
+{
+  "labels": [
+    {"name": "phase-0", "color": "5319e7"}, {"name": "phase-1", "color": "1d76db"}, {"name": "phase-2", "color": "0e8a16"},
+    {"name": "phase-3", "color": "fbca04"}, {"name": "phase-4", "color": "d93f0b"}, {"name": "phase-5", "color": "b60205"},
+    {"name": "phase-6", "color": "c5def5"}, {"name": "phase-7", "color": "bfd4f2"},
+    {"name": "decision-needed", "color": "000000"}, {"name": "server", "color": "ededed"}, {"name": "projector", "color": "ededed"},
+    {"name": "phone", "color": "ededed"}, {"name": "ai", "color": "ededed"}, {"name": "infra", "color": "ededed"},
+    {"name": "bench", "color": "ededed"}, {"name": "article", "color": "ededed"}, {"name": "security", "color": "ededed"}
+  ],
+  "milestones": [
+    {"title": "Phase 0 - Spike", "due_on": "2026-12-01", "description": "Decision latency, quality, cost and API shape known; StateView checked."},
+    {"title": "Phase 1 - Skeleton + cloud", "due_on": "2026-12-08", "description": "Real phones move dots on the projector over HTTPS in Azure."},
+    {"title": "Phase 2 - Sim core + gameplay", "due_on": "2026-12-15", "description": "Pure seeded sim with tokens, channels, zaps, rounds; headless runner."},
+    {"title": "Phase 3 - Brains + balance", "due_on": "2026-12-22", "description": "Random + Rules, presenter panel, balance sweep meets BAL-5."},
+    {"title": "Phase 4 - Decision", "due_on": "2026-12-29", "description": "Decision brain (realtime + lockstep), breaker, budgets."},
+    {"title": "Phase 5 - Benchmark + article", "due_on": "2027-01-02", "description": "Benchmark CSV + summary; security gate; article freeze."},
+    {"title": "Phase 6 - Coach + polish", "due_on": "2027-01-09", "description": "Coach with approvals, replay, sound, accessibility; article + repo public Jan 6."},
+    {"title": "Phase 7 - Beta prep", "due_on": "2027-01-12", "description": "Cloud rehearsal with real phones, backup video, checklist. Plano beta ~Jan 14."}
+  ],
+  "issues": [
+    {"m": 0, "t": "Deploy Microsoft-Decision-1.1 and record rate limits + pricing", "l": ["phase-0","ai"], "b": "Deploy in Foundry. Note endpoint, deployment name, rate limits and output-token pricing (OQ-8)."},
+    {"m": 0, "t": "Run the quality check (15 scenarios, gate 11/15)", "l": ["phase-0","ai"], "b": "`cd tools/latency-test && npm run test:quality`. Save results to docs/results/phase0.md. Below 11: rework OPTION_SET_V1 wording or view fields and rerun. See IMPLEMENTATION_PLAN Phase 0."},
+    {"m": 0, "t": "Run latency tests (home, 2 ticks/sec, 2 questions, Azure Cloud Shell)", "l": ["phase-0","ai"], "b": "Runs listed in tools/latency-test/README.md. Set BRAIN_TICK_MS per the gate table (OQ-2, OQ-3)."},
+    {"m": 0, "t": "Save a raw Decision response sample and confirm the score field", "l": ["phase-0","ai"], "b": "Save as docs/decision-response-sample.json. Update SPEC AI-8 with the real field name (OQ-1)."},
+    {"m": 0, "t": "Check Colyseus 0.18 StateView for excluding phones from state", "l": ["phase-0","server"], "b": "30-minute throwaway test (OQ-7). Decide NET-6 approach: StateView or separate controller channel."},
+    {"m": 0, "t": "Decide: game name, Plano date + crowd size, Coach model", "l": ["phase-0","decision-needed"], "b": "OQ-4, OQ-5, OQ-6. Crowd size drives the balance targets."},
+
+    {"m": 1, "t": "Monorepo + shared contract updated to SPEC v0.2", "l": ["phase-1","server"], "b": "npm workspaces, tsconfig.base, packages/shared. Typecheck passes."},
+    {"m": 1, "t": "Server: arena room, roles, join tokens, joinById, input validation", "l": ["phase-1","server","security"], "b": "ARCH-1..4, NET-1..NET-5, NET-8. Tests: NaN/Infinity/flood input, join-token check."},
+    {"m": 1, "t": "Phones receive only their own status (5 Hz) + `you` message", "l": ["phase-1","server","phone"], "b": "NET-6 per the Phase 0 StateView result."},
+    {"m": 1, "t": "Projector: Babylon scene, bug meshes (shape x color), interpolation, presenter key from URL fragment", "l": ["phase-1","projector","security"], "b": "PJ-1, PJ-2, NET-3."},
+    {"m": 1, "t": "Phone controller: QR auto-join, joystick + dash, input on change, mobile hardening, reconnection", "l": ["phase-1","phone"], "b": "PH-1..PH-7."},
+    {"m": 1, "t": "Deploy to Azure Container Apps over HTTPS", "l": ["phase-1","infra"], "b": "Dockerfile (server serves built static apps), `az containerapp up`. DEP-1, DEP-5."},
+    {"m": 1, "t": "Test on a real iPhone and Android over cellular", "l": ["phase-1","phone"], "b": "NFR-8. Note in-app browser behaviour from QR scanners."},
+    {"m": 1, "t": "CI: typecheck, unit tests, gitleaks secret scan", "l": ["phase-1","infra","security"], "b": "NFR-4. Runs on every push."},
+
+    {"m": 2, "t": "Pure sim core: world model, seeded RNG, injectable clock, 50 ms step", "l": ["phase-2","server"], "b": "ARCH-3. No Colyseus, no Date.now()."},
+    {"m": 2, "t": "Game rules in the sim: balance scaling, channelled pickup, carry, delivery, zap, respawn, rounds, win", "l": ["phase-2","server"], "b": "G-1..G-21, BAL-1..4. Tests: determinism, channel cancel, zap returns token to nearest rack, win threshold."},
+    {"m": 2, "t": "Guardian movement + 5 actions with availability rules", "l": ["phase-2","server"], "b": "G-11..G-15 and section 4.4 constraints."},
+    {"m": 2, "t": "Room adapter: sim state -> quantized schema, inputs -> sim", "l": ["phase-2","server"], "b": "NET-7."},
+    {"m": 2, "t": "tools/bench skeleton with greedy / evasive / wander bots", "l": ["phase-2","bench"], "b": "BENCH-1, section 10.2. Same seed => same RoundResult."},
+    {"m": 2, "t": "Projector results card + phone status details + ping", "l": ["phase-2","projector","phone"], "b": "PJ-3 (results, top thieves, channel ring, LOCKED), PH-4, NET-9."},
+
+    {"m": 3, "t": "Brain interface, buildGuardianView (<2 KB), availableActions", "l": ["phase-3","ai"], "b": "AI-1, AI-2, AI-15. Snapshot + size tests."},
+    {"m": 3, "t": "Random and Rules brains", "l": ["phase-3","ai"], "b": "AI-4, AI-5a..d. Test: every Rules row reachable; Random only picks available actions."},
+    {"m": 3, "t": "Brain tick scheduler shared by all brains", "l": ["phase-3","server"], "b": "AI-3, BRAIN_TICK_MS."},
+    {"m": 3, "t": "HUD: labelled probability bars, badge, threat word, health chip", "l": ["phase-3","projector"], "b": "PJ-3, NFR-7."},
+    {"m": 3, "t": "Presenter panel + keyboard shortcuts", "l": ["phase-3","projector"], "b": "PJ-4, PJ-5."},
+    {"m": 3, "t": "Balance sweep until Rules wins 40-60% at N=20/100/300", "l": ["phase-3","bench"], "b": "BAL-5, BAL-6. Commit tuned constants to packages/shared."},
+
+    {"m": 4, "t": "DecisionClient: available-only criteria, option sets, auth, derived timeout", "l": ["phase-4","ai"], "b": "AI-6, AI-7, AI-10."},
+    {"m": 4, "t": "Response parser (probs / pick-only / invalid pick)", "l": ["phase-4","ai"], "b": "AI-8, tested against docs/decision-response-sample.json."},
+    {"m": 4, "t": "Realtime mode: one call in flight, snapshot-age staleness, fallback", "l": ["phase-4","ai"], "b": "AI-9."},
+    {"m": 4, "t": "Lockstep mode for the bench", "l": ["phase-4","bench"], "b": "BENCH-4."},
+    {"m": 4, "t": "Circuit breaker, budgets, force offline, raise budget", "l": ["phase-4","ai"], "b": "AI-11..AI-13. Tests: breaker state machine, caps."},
+    {"m": 4, "t": "Tick log JSONL + /metrics", "l": ["phase-4","server"], "b": "AI-14, TEL-1..3, NFR-2."},
+
+    {"m": 5, "t": "Benchmark cost check + BENCH_CALL_CAP", "l": ["phase-5","bench"], "b": "BENCH-7."},
+    {"m": 5, "t": "Run the benchmark grid and produce CSV, CIs, paired differences", "l": ["phase-5","bench"], "b": "BENCH-3..BENCH-8. Output in docs/results/."},
+    {"m": 5, "t": "Load test: 300 bots from a second machine against the cloud", "l": ["phase-5","infra"], "b": "BOT-1, BOT-2, NFR-1, NFR-3."},
+    {"m": 5, "t": "Security gate before the repo goes public", "l": ["phase-5","security"], "b": "gitleaks on full history, dist/ grep, presenter key + join token review, NFR-5 limits on."},
+    {"m": 5, "t": "Article: fill results, freeze Jan 2", "l": ["phase-5","article"], "b": "Draft exists. Results labelled bots-only. Story per STORY-1."},
+
+    {"m": 6, "t": "Coach service (.NET Agent Framework): /coach + /health, wording-only proposals", "l": ["phase-6","ai"], "b": "CO-1..CO-7."},
+    {"m": 6, "t": "Coach flow on the server + approve/reject + option-set versioning", "l": ["phase-6","server","projector"], "b": "CO-4, CO-5."},
+    {"m": 6, "t": "Replay view (stretch)", "l": ["phase-6","projector"], "b": "REPLAY-1. Cut #2 if late."},
+    {"m": 6, "t": "Polish: CC0 sounds + ASSETS.md, colorblind check, big HUD type, QR legibility", "l": ["phase-6","projector"], "b": "NFR-7, NFR-9."},
+    {"m": 6, "t": "Coach container + hosted solo mode with public-room limits", "l": ["phase-6","infra"], "b": "DEP-1, NFR-5."},
+    {"m": 6, "t": "Publish the article and make the repo public (Jan 6)", "l": ["phase-6","article"], "b": "After the Phase 5 security gate."},
+
+    {"m": 7, "t": "Cloud rehearsal: 10 real phones + 150 bots, offline drill, coach approval", "l": ["phase-7"], "b": "Acceptance criteria 1-6."},
+    {"m": 7, "t": "Record backup video of all three rounds", "l": ["phase-7"], "b": "DEP-3."},
+    {"m": 7, "t": "Stage checklist", "l": ["phase-7"], "b": "Laptop on power, cloud URL + local fallback, presenter key rotated, event budget set, 1080p, venue audio, QR legible from the back row."}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@bugswarm/latency-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:latency": "tsx --env-file-if-exists=../../.env latency-test.ts",
+    "test:quality": "MODE=quality tsx --env-file-if-exists=../../.env latency-test.ts"
+  },
+  "dependencies": {
+    "@azure/identity": "^4.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

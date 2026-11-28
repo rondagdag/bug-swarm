@@ -1,0 +1,23 @@
+{
+  "name": "bug-swarm",
+  "private": true,
+  "description": "Bug Swarm vs. the Guardian: a room full of phones vs. an AI boss driven by Microsoft Decision.",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/server",
+    "apps/projector",
+    "apps/phone",
+    "tools/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @bugswarm/server & npm run dev --workspace @bugswarm/projector & npm run dev --workspace @bugswarm/phone & wait",
+    "dev:server": "npm run dev --workspace @bugswarm/server",
+    "dev:projector": "npm run dev --workspace @bugswarm/projector",
+    "dev:phone": "npm run dev --workspace @bugswarm/phone",
+    "build": "npm run build --workspace @bugswarm/projector && npm run build --workspace @bugswarm/phone",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "bots": "npm run start --workspace @bugswarm/bots",
+    "latency": "npm run test:latency --workspace @bugswarm/latency-test"
+  }
+}
