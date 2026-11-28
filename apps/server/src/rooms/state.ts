@@ -42,6 +42,7 @@ export const Guardian = schema({
   shockwaveReadyAt: t.number().default(0),
   firewallReadyAt: t.number().default(0),
   lastShockwaveAt: t.number().default(0),
+  shockwaveRadius: t.float32().default(6),  // fixed at round start (BAL-3); drawn as the blast ring
   breaker: t.string().default(""),       // closed | open | half-open | budget | forced
 }, "Guardian");
 export type Guardian = SchemaType<typeof Guardian>;

@@ -9,10 +9,10 @@
  */
 import { SIM_STEP_MS, type Action } from "@bugswarm/shared";
 import {
-  addBug, createWorld, setGuardianAction, setInput, startRound, step, type RoundSummary, type World,
+  addBug, createWorld, seededRng, setGuardianAction, setInput, startRound, step, type RoundSummary, type World,
 } from "../../apps/server/src/sim/world.ts";
 import { placeholderBrain } from "../../apps/server/src/sim/guardian.ts";
-import { policyFor, type MixName } from "./policies.ts";
+import { botContext, botStreams, policyFor, type MixName } from "./policies.ts";
 
 export interface RunOpts {
   n: number; seed: number; mix: MixName; seconds: number;
@@ -25,14 +25,18 @@ export function runRound(o: RunOpts): RoundSummary {
   for (let i = 0; i < o.n; i++) addBug(w, `bot${i}`);
   startRound(w, { seconds: o.seconds, seed: o.seed });
   const brain = o.brain ?? placeholderBrain, brainTick = o.brainTickMs ?? 500, botTick = o.botTickMs ?? 100;
+  for (const [name, v] of [["brainTickMs", brainTick], ["botTickMs", botTick]] as const)
+    if (v <= 0 || v % SIM_STEP_MS !== 0) throw new Error(`${name} must be a positive multiple of ${SIM_STEP_MS} ms (got ${v})`);
   const policies = [...w.bugs.keys()].map((_, i) => policyFor(o.mix, i));
   const memory = new Map<string, number>();
+  const rngFor = botStreams(o.seed, seededRng); // one stream per bot (BENCH-2)
   let t = 0, res: RoundSummary | null = null;
   while (!res) {
     if (t % botTick === 0) {
+      const ctx = botContext(w, rngFor, memory);
       let i = 0;
       for (const b of w.bugs.values()) {
-        const inp = b.alive ? policies[i](w, b, memory) : { dx: 0, dz: 0, dash: false };
+        const inp = b.alive ? policies[i](w, b, ctx) : { dx: 0, dz: 0, dash: false };
         setInput(w, b.id, inp.dx, inp.dz, inp.dash);
         i++;
       }

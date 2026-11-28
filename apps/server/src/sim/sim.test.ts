@@ -242,3 +242,49 @@ describe("determinism (ARCH-3)", () => {
     expect(run(1)).not.toEqual(run(2));
   });
 });
+
+describe("token conservation (all rules together)", () => {
+  /** racks + carried + stolen must always equal the round's total. */
+  const ledger = (w: World) =>
+    w.racks.reduce((a, r) => a + r.tokens, 0) + [...w.bugs.values()].filter((b) => b.carrying).length + w.tokensStolen;
+
+  it("holds on every step of 30 chaotic rounds (random actions, joins and leaves mid-round)", () => {
+    const ACTS = ["hunt", "guard", "shockwave", "firewall", "reboot"] as const;
+    let stolenTotal = 0, rebootSteps = 0, zapsTotal = 0, carriersLeft = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const w = createWorld(seed);
+      for (let i = 0; i < 40; i++) addBug(w, `b${i}`);
+      startRound(w, { seconds: 30, seed });
+      let t = 0, res = null, next = 40;
+      while (!res) {
+        for (const b of w.bugs.values()) {
+          const r = w.racks[Number(b.id.slice(1)) % 3];
+          const tx = b.carrying ? EXIT.x : r.x, tz = b.carrying ? EXIT.z : r.z - 1;
+          const d = Math.hypot(tx - b.x, tz - b.z);
+          setInput(w, b.id, d > 0.3 ? (tx - b.x) / d : 0, d > 0.3 ? (tz - b.z) / d : 0, w.rng() < 0.05);
+        }
+        if (t % 500 === 0) setGuardianAction(w, ACTS[Math.floor(w.rng() * ACTS.length)]);
+        if (t % 1500 === 0) {                       // churn: a carrier or anyone leaves, someone joins
+          const leaver = [...w.bugs.values()].find((b) => b.carrying) ?? [...w.bugs.values()][0];
+          if (leaver.carrying) carriersLeft++;
+          removeBug(w, leaver.id);
+          addBug(w, `b${next++}`);
+        }
+        if (w.guardian.action === "reboot") rebootSteps++;
+        res = step(w, 50);
+        t += 50;
+        if (w.phase === "playing") expect(ledger(w)).toBe(w.tokensTotal);
+      }
+      stolenTotal += res.tokensTotal - res.tokensKept;
+      zapsTotal += res.zaps;
+      // After the round, carried tokens went home: racks + stolen = total.
+      expect(w.racks.reduce((a, r) => a + r.tokens, 0) + w.tokensStolen).toBe(w.tokensTotal);
+      expect(res.tokensKept + w.tokensStolen).toBe(res.tokensTotal);
+    }
+    // The test only means something if every token path was exercised.
+    expect(stolenTotal).toBeGreaterThan(0);
+    expect(rebootSteps).toBeGreaterThan(0);
+    expect(zapsTotal).toBeGreaterThan(0);
+    expect(carriersLeft).toBeGreaterThan(0);
+  });
+});

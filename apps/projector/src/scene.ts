@@ -12,7 +12,7 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { ARENA_HALF, EXIT, RACKS, balanceFor } from "@bugswarm/shared";
+import { ARENA_HALF, EXIT, RACKS } from "@bugswarm/shared";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
 interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string }
@@ -172,7 +172,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     state?.racks?.forEach((r: any, i: number) => {
       const rk = racks[i];
       if (!rk) return;
-      const target = r.tokensStart > 0 ? Math.max(0.04, r.tokens / r.tokensStart) : 1;
+      // A zapped carrier's token goes to the nearest rack (G-9), which can push it past its start: cap at full.
+      const target = r.tokensStart > 0 ? Math.min(1, Math.max(0.04, r.tokens / r.tokensStart)) : 1;
       rk.frac += (target - rk.frac) * ease;
       rk.box.scaling.y = rk.frac;
       rk.box.position.y = (RACK_H * rk.frac) / 2;
@@ -190,7 +191,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       const above = guardian.position.add(new Vector3(0, 2, 0));
       guardianLabel = placeLabel(guardianLabel, playing ? String(g.action).toUpperCase() : null, above, "#f4f4f5");
       if (g.lastShockwaveAt !== lastShock) {
-        if (g.lastShockwaveAt > 0) { blastStart = nowMs; blastRadius = balanceFor(state.nBugs ?? 0).shockwaveRadius; }
+        if (g.lastShockwaveAt > 0) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; }
         lastShock = g.lastShockwaveAt;
       }
     }

@@ -31,6 +31,7 @@ const STATUS_HZ = 5;
 const PING_MS = 1500;
 const PING_COOLDOWN_MS = 5000;
 const MAX_REROLLS = 5;
+const MAX_HISTORY = 20; // rounds kept for the results card / coach history
 const MAX_SPECTATORS = 8; // of the 10 extra seats; the rest stay free for the presenter
 
 /** Room code -> room ID, for "open join" by typed code (NET-2). */
@@ -263,6 +264,7 @@ export class ArenaRoom extends Room {
       topThieves: sum.thieves.map((t) => ({ name: name(t.id), score: t.score })),
     };
     this.results.push(result);
+    if (this.results.length > MAX_HISTORY) this.results.shift();
     for (const c of this.clients) {
       const sim = this.world.bugs.get(c.sessionId);
       if (sim) c.send("roundEnd", { guardianWon: result.guardianWon, keptPct: result.keptPct, yourTokens: sim.roundScore });
@@ -303,6 +305,7 @@ export class ArenaRoom extends Room {
     if (sg.shockwaveReadyAt !== g.shockwaveReadyAt) sg.shockwaveReadyAt = g.shockwaveReadyAt;
     if (sg.firewallReadyAt !== g.firewallReadyAt) sg.firewallReadyAt = g.firewallReadyAt;
     if (sg.lastShockwaveAt !== g.lastShockwaveAt) sg.lastShockwaveAt = g.lastShockwaveAt;
+    if (sg.shockwaveRadius !== w.balance.shockwaveRadius) sg.shockwaveRadius = w.balance.shockwaveRadius;
     for (const [id, sim] of w.bugs) {
       const bug = st.bugs.get(id);
       if (!bug) continue;

@@ -7,7 +7,36 @@ import type { SimBug, World } from "../../apps/server/src/sim/world.ts";
 
 export type PolicyName = "greedy" | "evasive" | "wander";
 export interface Input { dx: number; dz: number; dash: boolean }
-export type Policy = (w: World, b: SimBug, memory: Map<string, number>) => Input;
+/**
+ * Per-tick context shared by every bot.
+ * `rngFor(id)` is that bot's OWN random stream, separate from the world's and from other bots',
+ * so a different brain (different zaps and respawns) doesn't change what the other bots decide (BENCH-2).
+ * `crowdNearGuardian` is computed once per tick, not once per bot.
+ */
+export interface BotContext { rngFor: (id: string) => () => number; memory: Map<string, number>; crowdNearGuardian: number }
+export type Policy = (w: World, b: SimBug, ctx: BotContext) => Input;
+
+/** Streams keyed by bot id, derived from the round seed. */
+export function botStreams(seed: number, make: (s: number) => () => number) {
+  const streams = new Map<string, () => number>();
+  return (id: string) => {
+    let r = streams.get(id);
+    if (!r) {
+      let h = (seed ^ 0x9e3779b9) >>> 0;
+      for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+      r = make(h);
+      streams.set(id, r);
+    }
+    return r;
+  };
+}
+
+export function botContext(w: World, rngFor: (id: string) => () => number, memory: Map<string, number>): BotContext {
+  let crowd = 0;
+  for (const o of w.bugs.values())
+    if (o.alive && Math.hypot(o.x - w.guardian.x, o.z - w.guardian.z) <= w.balance.shockwaveRadius) crowd++;
+  return { rngFor, memory, crowdNearGuardian: crowd };
+}
 
 const toward = (b: SimBug, x: number, z: number, stopWithin = 0): Input => {
   const dx = x - b.x, dz = z - b.z, d = Math.hypot(dx, dz);
@@ -38,12 +67,11 @@ export const greedy: Policy = (w, b) => {
 };
 
 /** Greedy, but keeps clear of the Guardian's zap range and scatters from a crowd near it. */
-export const evasive: Policy = (w, b, mem) => {
-  const base = greedy(w, b, mem);
+export const evasive: Policy = (w, b, ctx) => {
+  const base = greedy(w, b, ctx);
   const gx = w.guardian.x, gz = w.guardian.z;
   const d = Math.hypot(b.x - gx, b.z - gz);
-  const crowd = [...w.bugs.values()].filter((o) => o.alive && Math.hypot(o.x - gx, o.z - gz) <= w.balance.shockwaveRadius).length;
-  const danger = d < w.balance.zapRadius + 1.5 || (crowd > 5 && d < w.balance.shockwaveRadius + 1);
+  const danger = d < w.balance.zapRadius + 1.5 || (ctx.crowdNearGuardian > 5 && d < w.balance.shockwaveRadius + 1);
   if (!danger || d === 0) return base;
   // Step away from the Guardian, keeping some of the goal direction.
   const ax = (b.x - gx) / d, az = (b.z - gz) / d;
@@ -52,10 +80,10 @@ export const evasive: Policy = (w, b, mem) => {
 };
 
 /** Random walk: a new heading about once a second. */
-export const wander: Policy = (w, b, mem) => {
-  const key = b.id;
-  let heading = mem.get(key);
-  if (heading === undefined || w.rng() < 0.1) { heading = w.rng() * Math.PI * 2; mem.set(key, heading); }
+export const wander: Policy = (_w, b, ctx) => {
+  let heading = ctx.memory.get(b.id);
+  const rng = ctx.rngFor(b.id);
+  if (heading === undefined || rng() < 0.1) { heading = rng() * Math.PI * 2; ctx.memory.set(b.id, heading); }
   return { dx: Math.cos(heading), dz: Math.sin(heading), dash: false };
 };
 
