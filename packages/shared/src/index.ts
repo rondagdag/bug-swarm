@@ -66,11 +66,11 @@ export const OPTION_SET_V1: OptionSet = {
   id: "v1",
   instructions: "You are the Guardian defending three server racks from a swarm of bugs. Pick the best action right now.",
   criteria: {
-    hunt: "Chase the zone with the most bugs and zap them on contact",
-    guard: "Move to the rack with the most attackers and zap them on contact",
-    shockwave: "Zap every bug within the shockwave radius at once; long cooldown",
-    firewall: "Lock the most-attacked rack for 4 seconds so no tokens can be taken there",
-    reboot: "Stand still and return stolen tokens to the emptiest rack",
+    hunt: "Only when every rack has few attackers and bugs or carriers are gathered in the open field or exit lane: go there and zap them. Never while a rack is under heavy attack",
+    guard: "Best when any rack has many attackers (10 or more) and shockwave or firewall is cooling down or out of range: walk to that rack and zap the attackers",
+    shockwave: "Best when many bugs are within shockwave range of the Guardian right now: zap them all at once",
+    firewall: "Best when a rack far from the Guardian is heavily attacked: lock it for 4 seconds so no tokens can be taken",
+    reboot: "Best when no rack has many attackers, no bugs are near the Guardian, and a rack is low on tokens: stand still and restore stolen tokens to the emptiest rack. Prefer this over hunt in quiet moments when tokens are low",
   },
 };
 
