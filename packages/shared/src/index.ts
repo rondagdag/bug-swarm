@@ -149,5 +149,10 @@ export function randomBugName(rng: () => number = Math.random): string {
 }
 /** 8 colors × 4 shapes = 32 identities (NFR-7). Okabe-Ito palette + extras. */
 export const BUG_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#FFFFFF"];
+/** Text equivalent of each color, for screen readers (NFR-7). */
+export const BUG_COLOR_NAMES: Record<string, string> = {
+  "#E69F00": "orange", "#56B4E9": "sky blue", "#009E73": "green", "#F0E442": "yellow",
+  "#0072B2": "blue", "#D55E00": "red-orange", "#CC79A7": "pink", "#FFFFFF": "white",
+};
 export const BUG_SHAPES = ["sphere", "cube", "cone", "ring"] as const;
 export type BugShape = (typeof BUG_SHAPES)[number];

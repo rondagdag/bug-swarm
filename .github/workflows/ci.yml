@@ -1,5 +1,8 @@
 name: ci
 on: [push, pull_request]
+permissions:
+  contents: read
+  pull-requests: read   # gitleaks-action lists PR commits
 jobs:
   secrets:
     runs-on: ubuntu-latest
@@ -8,10 +11,16 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: gitleaks/gitleaks-action@v2
         env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
-  typecheck:
+  build-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npx -y -p typescript@5.7 tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --allowImportingTsExtensions --skipLibCheck packages/shared/src/index.ts tools/latency-test/scenarios.ts
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run smoke
+      - run: npm run build
+      - name: No secrets in client bundles (NFR-4)
+        run: "! grep -rEl 'AZURE_API_KEY|ADMIN_KEY|JOIN_SECRET' apps/projector/dist apps/phone/dist"

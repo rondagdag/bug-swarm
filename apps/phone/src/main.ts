@@ -1,0 +1,217 @@
+/**
+ * Phone controller (SPEC §9). Joins from the QR link (?r=<roomId>&j=<token>) with no typing,
+ * or by room code while the presenter allows open join. Sends input on change, at most 10 Hz.
+ */
+import { Client, type Room } from "@colyseus/sdk";
+import { BUG_COLOR_NAMES, DASH_COOLDOWN_SECONDS, type PhoneStatus } from "@bugswarm/shared";
+
+const $ = (id: string) => document.getElementById(id)!;
+const show = (id: "sJoin" | "sPlay") => { $("sJoin").classList.toggle("on", id === "sJoin"); $("sPlay").classList.toggle("on", id === "sPlay"); };
+
+const serverUrl: string =
+  import.meta.env.VITE_SERVER_URL ||
+  (import.meta.env.DEV ? `${location.protocol}//${location.hostname}:2567` : location.origin);
+
+const SHAPE_ICON: Record<string, string> = { sphere: "●", cube: "■", cone: "▲", ring: "◯" };
+const SHAPE_LABEL: Record<string, string> = { sphere: "circle", cube: "square", cone: "triangle", ring: "ring" };
+const RECONNECT_STORE = "bs.reconnect"; // lets a reload resume the seat the server holds for 30 s
+
+// In-app browsers (QR scanners, social apps) often break touch handling (PH-5).
+if (/FBAN|FBAV|Instagram|Line\/|LinkedInApp|Snapchat|Twitter|; wv\)/i.test(navigator.userAgent)) $("inApp").style.display = "block";
+
+function joinError(msg: string, allowCode: boolean) {
+  show("sJoin");
+  $("joinMsg").textContent = msg;
+  ($("codeForm") as HTMLFormElement).style.display = allowCode ? "flex" : "none";
+}
+
+async function join(roomId: string, token: string) {
+  const client = new Client(serverUrl);
+  const room = await client.joinById(roomId, { role: "bug", token });
+  history.replaceState(null, "", location.pathname); // don't leave the token in the address bar
+  play(room);
+}
+
+const submitBtn = $("codeForm").querySelector("button") as HTMLButtonElement;
+($("codeForm") as HTMLFormElement).addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (submitBtn.disabled) return; // a join is already in flight
+  submitBtn.disabled = true;
+  const code = ($("codeInput") as HTMLInputElement).value.trim().toUpperCase();
+  try {
+    const res = await fetch(`${serverUrl}/api/join?code=${encodeURIComponent(code)}`);
+    if (res.status === 429) return joinError("Too many tries. Wait a few minutes and try again.", true);
+    if (!res.ok) return joinError("No open room with that code. Check the big screen.", true);
+    const { roomId, token } = await res.json();
+    await join(roomId, token);
+  } catch {
+    joinError("Couldn't reach the game. Check your connection and try again.", true);
+  } finally {
+    submitBtn.disabled = false;
+  }
+});
+
+// ---------- playing ----------
+function play(room: Room) {
+  show("sPlay");
+  let status: PhoneStatus & { now: number } | null = null;
+  let statusAt = 0;
+
+  room.onMessage("you", (you: { name: string; color: string; shape: string; rerollsLeft?: number }) => {
+    $("name").textContent = you.name;
+    $("swatch").textContent = SHAPE_ICON[you.shape] ?? "●";
+    $("swatch").style.color = you.color;
+    $("swatch").setAttribute("aria-label", `your bug: ${BUG_COLOR_NAMES[you.color] ?? you.color} ${SHAPE_LABEL[you.shape] ?? you.shape}`);
+    if (you.rerollsLeft === 0) ($("reroll") as HTMLButtonElement).disabled = true;
+  });
+  room.onMessage("status", (s: PhoneStatus & { now: number }) => { status = s; statusAt = performance.now(); render(); });
+  room.onMessage("*", () => {});
+
+  const banner = (text: string | null) => { $("banner").style.display = text ? "block" : "none"; $("banner").textContent = text ?? ""; };
+  const r: any = room;
+  if (r.reconnection) r.reconnection.minUptime = 0; // SDK default (5 s) drops an app switch right after joining
+  const saveSeat = () => sessionStorage.setItem(RECONNECT_STORE, room.reconnectionToken);
+  saveSeat();
+  r.onDrop?.(() => banner("Reconnecting…"));
+  r.onReconnect?.(() => { banner(null); saveSeat(); send(true); }); // resend input: the server zeroed it on drop
+  room.onLeave((code: number) => {
+    sessionStorage.removeItem(RECONNECT_STORE);
+    // The phone never calls leave(), so a consented close means the server ended the room.
+    if (code === 4000) joinError("The game has ended. Thanks for playing!", false);
+    else joinError("Disconnected. Scan the QR code again to rejoin.", false);
+  });
+
+  function render() {
+    if (!status) return;
+    $("score").textContent = String(status.score);
+    const simNow = status.now + (performance.now() - statusAt);
+    const parts: string[] = [];
+    if (!status.alive) parts.push(`zapped — back in ${Math.max(0, Math.ceil((status.respawnAt - simNow) / 1000))}s`);
+    else if (status.carrying) parts.push("carrying a token → exit!");
+    else if (status.channelPct > 0) parts.push(`grabbing… ${status.channelPct}%`);
+    else parts.push(status.phase === "lobby" ? "lobby — move around!" : "go steal a token");
+    if (status.nearRack) parts.push(`near ${status.nearRack.replace("_", " ")}`);
+    $("status").textContent = parts.join(" · ");
+    ($("reroll") as HTMLButtonElement).style.display = status.phase === "lobby" ? "" : "none";
+  }
+
+  // Dash cooldown ring.
+  const tickCooldown = () => {
+    if (status) {
+      const simNow = status.now + (performance.now() - statusAt);
+      const left = Math.max(0, status.dashReadyAt - simNow);
+      ($("dash").querySelector(".cool") as HTMLElement).style.width = `${(left / (DASH_COOLDOWN_SECONDS * 1000)) * 100}%`;
+      $("dash").classList.toggle("cooling", left > 0);
+    }
+    requestAnimationFrame(tickCooldown);
+  };
+  requestAnimationFrame(tickCooldown);
+
+  // ---------- joystick (PH-3), input on change at most 10 Hz (NET-8) ----------
+  const stick = $("stick"), knob = $("knob");
+  const RADIUS = 70;
+  let origin: { x: number; y: number } | null = null, pointerId = -1;
+  let dx = 0, dz = 0, dashQueued = false, lastSent = { dx: 0, dz: 0 }, lastSendAt = 0;
+
+  const send = (force = false) => {
+    const now = performance.now();
+    const changed = Math.abs(dx - lastSent.dx) > 0.05 || Math.abs(dz - lastSent.dz) > 0.05 || dashQueued;
+    // Unchanged input is still resent once a second, so a message the server's rate limit dropped (e.g. a stop) gets fixed.
+    if (!changed && !force && now - lastSendAt < 1000) return;
+    if (!force && now - lastSendAt < 100) return;
+    room.send("input", { dx: +dx.toFixed(2), dz: +dz.toFixed(2), dash: dashQueued });
+    lastSent = { dx, dz }; lastSendAt = now; dashQueued = false;
+  };
+  setInterval(() => send(), 100);
+
+  stick.addEventListener("pointerdown", (e) => {
+    pointerId = e.pointerId; stick.setPointerCapture(e.pointerId);
+    const r = stick.getBoundingClientRect();
+    origin = { x: e.clientX - r.left, y: e.clientY - r.top };
+    knob.style.left = `${origin.x}px`; knob.style.top = `${origin.y}px`; knob.style.opacity = "0.9";
+    wakeLock();
+  });
+  stick.addEventListener("pointermove", (e) => {
+    if (!origin || e.pointerId !== pointerId) return;
+    const r = stick.getBoundingClientRect();
+    let x = e.clientX - r.left - origin.x, y = e.clientY - r.top - origin.y;
+    const len = Math.hypot(x, y);
+    if (len > RADIUS) { x = (x / len) * RADIUS; y = (y / len) * RADIUS; }
+    knob.style.left = `${origin.x + x}px`; knob.style.top = `${origin.y + y}px`;
+    dx = x / RADIUS; dz = -y / RADIUS; // screen up = north (+z)
+  });
+  const release = (e: PointerEvent) => {
+    if (e.pointerId !== pointerId) return;
+    origin = null; pointerId = -1; knob.style.opacity = "0"; dx = 0; dz = 0;
+    send(true);
+  };
+  stick.addEventListener("pointerup", release);
+  stick.addEventListener("pointercancel", release);
+
+  // Keyboard / switch access: arrows or WASD while the stick has focus; stop on release or blur.
+  const KEY_DIR: Record<string, [number, number]> = {
+    ArrowUp: [0, 1], w: [0, 1], ArrowDown: [0, -1], s: [0, -1], ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0],
+  };
+  const held = new Set<string>();
+  const applyKeys = () => {
+    let x = 0, z = 0;
+    for (const k of held) { x += KEY_DIR[k][0]; z += KEY_DIR[k][1]; }
+    const len = Math.hypot(x, z) || 1;
+    dx = x / len; dz = z / len;
+    send(true);
+  };
+  stick.addEventListener("keydown", (e) => {
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (!KEY_DIR[k]) return;
+    e.preventDefault();
+    if (!held.has(k)) { held.add(k); applyKeys(); wakeLock(); }
+  });
+  stick.addEventListener("keyup", (e) => {
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (held.delete(k)) applyKeys();
+  });
+  stick.addEventListener("blur", () => { if (held.size) { held.clear(); applyKeys(); } });
+
+  const dash = () => { dashQueued = true; send(true); navigator.vibrate?.(20); };
+  $("dash").addEventListener("pointerdown", dash); // pointer: fire on touch, not on lift
+  $("dash").addEventListener("click", (e) => { if (e.detail === 0) dash(); }); // Enter/Space only (detail 0)
+  $("ping").addEventListener("click", () => room.send("ping"));
+  $("reroll").addEventListener("click", () => room.send("reroll"));
+}
+
+// ---------- screen wake lock (PH-5) ----------
+let lock: any = null;
+async function wakeLock() {
+  try {
+    if (lock || !("wakeLock" in navigator)) return;
+    const l = await (navigator as any).wakeLock.request("screen");
+    lock = l;
+    l.addEventListener?.("release", () => { if (lock === l) lock = null; }); // an old sentinel mustn't clear a newer lock
+  } catch { /* not supported, or page hidden */ }
+}
+// The browser releases the lock when the page is hidden; take it again when play resumes.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && $("sPlay").classList.contains("on")) { lock = null; wakeLock(); }
+});
+
+// ---------- entry ----------
+const q = new URLSearchParams(location.search);
+const roomId = q.get("r"), token = q.get("j");
+const seat = sessionStorage.getItem(RECONNECT_STORE);
+if (!(roomId && token) && seat) {
+  // Reloaded mid-game: resume the held seat (same bug, same score) instead of asking for a new scan.
+  new Client(serverUrl).reconnect(seat).then(play).catch(() => {
+    sessionStorage.removeItem(RECONNECT_STORE);
+    joinError("Scan the QR code on the big screen to join, or enter the room code if the presenter shows one.", true);
+  });
+} else if (roomId && token) {
+  join(roomId, token).catch((e) => {
+    const m = String(e?.message ?? e);
+    if (/locked/i.test(m)) joinError("The room is locked. Ask the presenter.", false);
+    else if (/full/i.test(m)) joinError("The room is full.", false);
+    else if (/invalid join link/i.test(m)) joinError("This join link isn't valid. Scan the QR code on the big screen again.", true);
+    else joinError("Couldn't join. The game may have ended, or your connection dropped. Scan the QR code again.", true);
+  });
+} else {
+  joinError("Scan the QR code on the big screen to join, or enter the room code if the presenter shows one.", true);
+}

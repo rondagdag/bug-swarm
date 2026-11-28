@@ -282,7 +282,7 @@ interface BrainResult {
 
 ### 7.2 What each client receives
 
-- **NET-6** **Phones receive no world state.** Implementation: Colyseus per-client state filtering (`StateView`) if Phase 1 confirms the API; otherwise phones join a separate lightweight `controller` channel. Either way, a phone gets only:
+- **NET-6** **Phones receive no world state.** Implementation: Colyseus per-client state filtering (`StateView`, confirmed in Phase 1). Phones also receive the small top-level scalars (phase, timer, counts). Beyond that, a phone gets only:
   - `status` message at 5 Hz: `{ alive, respawnAt, carrying, channelPct, dashReadyAt, score, phase, timeLeft, nearRack }`
   - `you` message on join/reroll: `{ name, shape, color }`
 - **NET-7** The projector receives the full `ArenaState` at 20 Hz. Positions are quantized: `int16` decimeters.
@@ -432,7 +432,7 @@ Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_S
 | OQ-4 | Final game name | Ron |
 | OQ-5 | Plano date, crowd size, slot length; main-talk crowd size | Ron |
 | OQ-6 | Coach's Foundry chat model | Ron |
-| OQ-7 | Does Colyseus 0.18 `StateView` support excluding phones from state cleanly? | Phase 1 spike |
+| OQ-7 | ~~Does Colyseus 0.18 `StateView` support excluding phones from state cleanly?~~ **Resolved in Phase 1: yes.** World fields are tagged `.view()`; viewers add the state and each bug explicitly (items added to a filtered collection later must be added to every viewer's view). Measured: ~570 B/s per phone with 300 phones | Phase 1 spike |
 | OQ-8 | Decision output-token pricing and deployment rate limits | Phase 0 |
 | OQ-9 | Terms check for publishing benchmark comparisons | Ron, before the article |
 
