@@ -34,13 +34,15 @@ const FIXED: Partial<Tuning> = { tokenMax: 800, carrySpeed: 3.5, channelSeconds:
 
 export interface Score { tuning: Partial<Tuning>; rules: number[]; random: number[]; spam: number[]; loss: number }
 
-export function evaluate(t: Partial<Tuning>, seeds: number): Score {
+/** `trimLargest` runs fewer seeds at N=300 to keep the grid fast; the confirm pass never trims. */
+export function evaluate(t: Partial<Tuning>, seeds: number, trimLargest = false): Score {
+  const k = (n: number): number => (trimLargest && n >= 300 ? Math.ceil(seeds * 0.7) : seeds);
   const saved = { ...TUNING };
   Object.assign(TUNING, FIXED, t);
   try {
-    const rules = NS.map((n) => cell({ n, mix: "mixed", seconds: 90, brain: "rules" }, n >= 300 ? Math.ceil(seeds * 0.7) : seeds).winRate);
-    const random = NS.map((n) => cell({ n, mix: "mixed", seconds: 90, brain: "random" }, n >= 300 ? Math.ceil(seeds * 0.7) : seeds).winRate);
-    const spam = NS.map((n) => cell({ n, mix: "mixed", seconds: 90, brain: rebootSpam }, n >= 300 ? Math.ceil(seeds * 0.7) : seeds).winRate);
+    const rules = NS.map((n) => cell({ n, mix: "mixed", seconds: 90, brain: "rules" }, k(n)).winRate);
+    const random = NS.map((n) => cell({ n, mix: "mixed", seconds: 90, brain: "random" }, k(n)).winRate);
+    const spam = NS.map((n) => cell({ n, mix: "mixed", seconds: 90, brain: rebootSpam }, k(n)).winRate);
     const loss = rules.reduce((a, r) => a + Math.abs(r - 0.5), 0)
       + rules.reduce((a, r, i) => a + 2 * Math.max(0, random[i] - (r - 0.2)) + 2 * Math.max(0, spam[i] - (r - 0.2)), 0);
     return { tuning: t, rules, random, spam, loss };
@@ -66,7 +68,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   console.log(`sweep: ${all.length} configs x ${NS.join("/")} bugs x rules+random, ${seeds} seeds each\n`);
   const t0 = Date.now();
   const scored = all.map((t, i) => {
-    const s = evaluate(t, seeds);
+    const s = evaluate(t, seeds, true);
     if ((i + 1) % 12 === 0) console.log(`  ${i + 1}/${all.length} (${Math.round((Date.now() - t0) / 1000)}s)`);
     return s;
   }).sort((a, b) => a.loss - b.loss);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ACTIONS, RACKS, type Action, type GuardianView } from "@bugswarm/shared";
 import { addBug, createWorld, setGuardianAction, startRound, step } from "../sim/world.ts";
 import { seededRng } from "../sim/world.ts";
-import { decisionStandIn, randomBrain, rulesBrain, rulesPick, rulesScores, threatFrom, type BrainResult } from "./brain.ts";
+import { decisionStandIn, guardBrain, randomBrain, rulesBrain, rulesPick, rulesScores, threatFrom, type BrainResult } from "./brain.ts";
 import { buildGuardianView } from "./view.ts";
 
 /** A hand-built view: quiet by default, override what a test needs. */
@@ -15,6 +15,8 @@ function view(o: ViewOpts = {}): GuardianView {
     carriers: { count: 0, nearest_to_exit_m: null, nearest_to_guardian_m: null },
     bugs_by_zone: { rack_1: 0, rack_2: 0, rack_3: 0, exit_lane: 0, open: 100 },
     available_actions: ["hunt", "guard", "shockwave", "firewall"],
+    // Like the sim (G-14): most attackers, ties to the nearest rack.
+    firewall_target: racks.reduce((b, r) => r.attackers > b.attackers || (r.attackers === b.attackers && r.distance_from_guardian < b.distance_from_guardian) ? r : b).id,
     ...(({ g: _g, racks: _r, ...rest }) => rest)(o), racks,
   } as GuardianView;
 }
@@ -123,7 +125,7 @@ describe("threat (AI-5c) and the Decision stand-in", () => {
   it("rates threat from the view", () => {
     expect(threatFrom(view())).toBe("low");
     expect(threatFrom(view({ racks: [{ attackers: 4 }] }))).toBe("medium");
-    expect(threatFrom(view({ tokens_kept_pct: 64 }))).toBe("high");    // within 5 points of the 60% line
+    expect(threatFrom(view({ tokens_kept_pct: 64 }))).toBe("high");    // within 5 points of the 60% line (AI-5c)
     expect(threatFrom(view({ tokens_kept_pct: 66 }))).toBe("low");
     expect(threatFrom(view({ racks: [{ tokens_left_pct: 20 }] }))).toBe("high");
   });
@@ -150,5 +152,24 @@ describe("Rules and the sim agree on the firewall's rack", () => {
       w.guardian.x = rng() * 30 - 15; w.guardian.z = rng() * 30 - 15;
       expect(firewallTarget(buildGuardianView(w)).id).toBe(mostAttackedRack(w).id);
     }
+  });
+  it("agrees on a near-tie that rounded distances would get wrong (Copilot)", async () => {
+    const { mostAttackedRack } = await import("../sim/guardian.ts");
+    const { firewallTarget } = await import("./brain.ts");
+    const w = createWorld(1);
+    for (let i = 0; i < 4; i++) addBug(w, `b${i}`);
+    startRound(w, { seconds: 90 });
+    const [r1, , r3] = RACKS, bugs = [...w.bugs.values()];
+    bugs[0].x = r1.x; bugs[0].z = r1.z + 1; bugs[1].x = r1.x; bugs[1].z = r1.z - 1;  // 2 on rack 1
+    bugs[2].x = r3.x; bugs[2].z = r3.z + 1; bugs[3].x = r3.x; bugs[3].z = r3.z - 1;  // 2 on rack 3
+    w.guardian.x = (r1.x + r3.x) / 2 + 0.01; w.guardian.z = (r1.z + r3.z) / 2;      // a hair nearer one of them
+    expect(firewallTarget(buildGuardianView(w)).id).toBe(mostAttackedRack(w).id);
+  });
+});
+
+describe("guard baseline", () => {
+  it("always guards, never chases, and reports itself", () => {
+    const r = sync(guardBrain().decide(view({ racks: [{ attackers: 9, distance_from_guardian: 15 }] })));
+    expect(r).toMatchObject({ pick: "guard", source: "guard", scoresKind: "pickOnly" });
   });
 });

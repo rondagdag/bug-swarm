@@ -58,10 +58,9 @@ export const RULES = {
   guardCarriers: 3,                           // row 4: carriers on the field
 };
 
-/** The rack the sim's firewall will lock: most attackers, ties to the rack nearest the Guardian (G-14). */
+/** The rack the sim's firewall will lock (G-14), as the view reports it. */
 export function firewallTarget(view: GuardianView) {
-  return view.racks.reduce((best, r) =>
-    r.attackers > best.attackers || (r.attackers === best.attackers && r.distance_from_guardian < best.distance_from_guardian) ? r : best);
+  return view.racks.find((r) => r.id === view.firewall_target) ?? view.racks[0];
 }
 
 /** Strict precedence (AI-5a). Returns the first row whose action is available, with the reason. */
@@ -97,6 +96,14 @@ export function rulesBrain(): Brain {
       const { pick } = rulesPick(view);
       return { scores: rulesScores(pick, view.available_actions), scoresKind: "pickOnly", pick, threat: threatFrom(view), source: "rules" };
     },
+  };
+}
+
+/** Baseline that always guards: a floor for the bench, and a brain that never chases, for mechanics tests. */
+export function guardBrain(): Brain {
+  return {
+    name: "guard",
+    decide: (view) => ({ scores: rulesScores("guard", view.available_actions), scoresKind: "pickOnly", pick: "guard", threat: threatFrom(view), source: "guard" }),
   };
 }
 

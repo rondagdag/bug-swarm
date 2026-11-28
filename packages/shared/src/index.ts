@@ -31,7 +31,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  * (`npm run sweep`); change them only from a new sweep, and only before a published benchmark run.
  */
 export const TUNING = {
-  tokenBase: 15, tokenPerBug: 1.3, tokenMin: 20, tokenMax: 800,  // BAL-1 tokens per rack
+  tokenBase: 15, tokenPerBug: 1.25, tokenMin: 20, tokenMax: 800,  // BAL-1 tokens per rack
   zapBase: 2.2, zapMax: 4.0,                                      // BAL-2 zap radius (m), grows with sqrt(n/30)
   shockBase: 6, shockMax: 10,                                     // BAL-3 shockwave radius (m)
   rebootPerBugs: 100, rebootMin: 0.25,                            // BAL-4 tokens/s = max(rebootMin, n / rebootPerBugs)
@@ -97,7 +97,8 @@ export type Threat = (typeof THREATS)[number];
 
 export type ActionScores = Record<Action, number>;
 export type ScoresKind = "probs" | "pickOnly" | "uniform";
-export type BrainName = "random" | "rules" | "decision";
+/** "guard" is a baseline that always guards: bench and tests only, no presenter key. */
+export type BrainName = "random" | "rules" | "decision" | "guard";
 export type BrainSource = BrainName | "fallback";
 export type BreakerState = "closed" | "open" | "half-open" | "budget" | "forced";
 
@@ -125,6 +126,8 @@ export interface GuardianView {
   }[];
   carriers: { count: number; nearest_to_exit_m: number | null; nearest_to_guardian_m: number | null };
   bugs_by_zone: Record<Zone, number>;
+  /** The rack a firewall would lock right now: the sim's own choice (G-14), so brains can't disagree with it. */
+  firewall_target: string;
   available_actions: Action[];
 }
 

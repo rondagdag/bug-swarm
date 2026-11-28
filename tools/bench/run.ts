@@ -9,12 +9,11 @@
  * Brains: guard (fixed baseline), random, rules. Phase 4 adds Decision in lockstep.
  */
 import { SIM_STEP_MS, type Action } from "@bugswarm/shared";
-import { randomBrain, rulesBrain, type Brain, type BrainResult } from "../../apps/server/src/brains/brain.ts";
+import { guardBrain, randomBrain, rulesBrain, type Brain, type BrainResult } from "../../apps/server/src/brains/brain.ts";
 import { buildGuardianView } from "../../apps/server/src/brains/view.ts";
 import {
   addBug, createWorld, seededRng, setGuardianAction, setInput, startRound, step, type RoundSummary, type World,
 } from "../../apps/server/src/sim/world.ts";
-import { placeholderBrain } from "../../apps/server/src/sim/guardian.ts";
 import { botContext, botStreams, policyFor, type MixName } from "./policies.ts";
 
 export type BenchBrain = "guard" | "random" | "rules";
@@ -27,8 +26,7 @@ export interface RunOpts {
 /** Builds the brain for one round. Random gets its own stream so the bots and spawns stay paired. */
 function makeBrain(b: RunOpts["brain"], seed: number): (w: World) => Action {
   if (typeof b === "function") return b;
-  if (b === "guard") return placeholderBrain;
-  const brain: Brain = b === "random" ? randomBrain(seededRng((seed ^ 0x85ebca6b) >>> 0)) : rulesBrain();
+  const brain: Brain = b === "random" ? randomBrain(seededRng((seed ^ 0x85ebca6b) >>> 0)) : b === "guard" ? guardBrain() : rulesBrain();
   return (w) => (brain.decide(buildGuardianView(w)) as BrainResult).pick;
 }
 

@@ -93,7 +93,7 @@ async function main() {
   // ---------- state -> HUD ----------
   const state: any = room.state;
   // Opt-in hook for end-to-end tests: exposes only state this page already renders.
-  if (new URLSearchParams(location.search).has("debug")) (window as any).__bs = { state, sessionId: room.sessionId };
+  if (new URLSearchParams(location.search).has("debug")) (window as any).__bs = { state, sessionId: room.sessionId, presenter: (m: unknown) => room.send("presenter", m) };
   const hud = () => {
     $("players").textContent = `${state.nBugs ?? 0} bug${state.nBugs === 1 ? "" : "s"}`;
     $("phase").textContent = String(state.phase ?? "lobby").toUpperCase();
@@ -141,10 +141,10 @@ async function main() {
     for (const a of ACTIONS) {
       const row = rows.get(a)!, na = !avail.has(a), p = Math.round((score[a] ?? 0) * 100);
       row.classList.toggle("na", na);
-      row.classList.toggle("chosen", a === g.action);
+      row.classList.toggle("chosen", a === g.pick);
       (row.querySelector(".fill") as HTMLElement).style.width = `${na ? 0 : p}%`;
       (row.querySelector(".pct") as HTMLElement).textContent = na ? "n/a" : `${p}%`;
-      row.setAttribute("aria-label", `${LABEL[a]}: ${na ? "not available" : `${p} percent`}${a === g.action ? ", chosen" : ""}`);
+      row.setAttribute("aria-label", `${LABEL[a]}: ${na ? "not available" : `${p} percent`}${a === g.pick ? ", chosen" : ""}`);
     }
   }
   room.onStateChange(hud);

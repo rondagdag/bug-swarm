@@ -151,7 +151,7 @@ try {
     `projector gets the round result (kept ${results[0]?.keptPct}%, guardian ${results[0]?.guardianWon ? "won" : "lost"})`);
   check(roundEnds.length === phones.length, `every phone gets its round end (${roundEnds.length}/${phones.length})`);
   // Brain wiring (AI-1..AI-4): each key's brain really plays, and the badge says which.
-  for (const [brain, source, kind] of [["random", "random", "uniform"], ["rules", "rules", "pickOnly"], ["decision", "fallback", "pickOnly"]]) {
+  for (const [brain, source, kind] of [["random", "random", "uniform"], ["rules", "rules", "pickOnly"], ["decision", "fallback", "pickOnly"], ["guard", "guard", "pickOnly"]]) {
     presenter.send("presenter", { cmd: "stop" });
     await sleep(200);
     presenter.send("presenter", { cmd: "start", brain });

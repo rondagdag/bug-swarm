@@ -102,7 +102,7 @@ Scaled once at round start from N (minimum N = 5 for the formulas):
 
 | ID | Quantity | Formula *(tune)* |
 |---|---|---|
-| BAL-1 | Tokens per rack | `clamp(round(15 + 1.3·N), 20, 800)` |
+| BAL-1 | Tokens per rack | `clamp(round(15 + 1.25·N), 20, 800)` |
 | BAL-2 | Zap radius | `clamp(2.2 · sqrt(N / 30), 2.2, 4.0)` m |
 | BAL-3 | Shockwave radius | `clamp(6 · sqrt(N / 30), 6, 10)` m |
 | BAL-4 | Reboot rate | `max(0.25, N / 100)` tokens/s |
@@ -169,6 +169,7 @@ interface BrainResult {
 
 ### 5.2 Random brain
 
+- **AI-4b** **Guard baseline**: always `guard`, `scoresKind = "pickOnly"`, source `guard`. A floor for the bench and a brain that never chases, for mechanics tests. No presenter key; reachable only by a presenter-authenticated `start` message.
 - **AI-4** `pick` = uniform random from `available` (seeded RNG). `scores` = uniform over `available`, 0 elsewhere. `scoresKind = "uniform"`. Threat comes from the rules threat function (AI-5c).
 
 ### 5.3 Rules brain
@@ -184,7 +185,7 @@ interface BrainResult {
 | 5 | otherwise | `hunt` |
 
 - **AI-5b** `scores` for display: the pick gets 0.6. The remaining 0.4 is split over other available actions in the order of this table. `scoresKind = "probs"` is **not** claimed; it is `"pickOnly"` with a ranking.
-- **AI-5c** Threat function (shared by all brains for display; Decision may override): `high` if kept < 70% or any rack < 25%; `medium` if any rack has attackers ≥ max(3, 0.03·N); else `low`.
+- **AI-5c** Threat function (shared by all brains for display; Decision may override): `high` if kept is within 5 points of the Guardian's win line (< 65% with the 60% line) or any rack < 25%; `medium` if any rack has attackers ≥ max(3, 0.03·N); else `low`.
 - **AI-5d** Table tests must show every action is reachable.
 
 ### 5.4 Decision brain

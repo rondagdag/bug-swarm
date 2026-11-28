@@ -20,7 +20,7 @@ import {
   addBug, createWorld, removeBug as simRemoveBug, seededRng, setGuardianAction, setInput, startRound, step, stopRound,
   type RoundSummary, type World,
 } from "../sim/world.ts";
-import { decisionStandIn, randomBrain, rulesBrain, type Brain, type BrainResult } from "../brains/brain.ts";
+import { decisionStandIn, randomBrain, rulesBrain, guardBrain, type Brain, type BrainResult } from "../brains/brain.ts";
 import { buildGuardianView } from "../brains/view.ts";
 
 type Role = "presenter" | "spectator" | "bug";
@@ -224,11 +224,11 @@ export class ArenaRoom extends Room {
   // ---------- rounds (G-16..G-20) ----------
   private startRound(brain: unknown) {
     if (this.state.phase === "playing") return;
-    const name: BrainName = brain === "random" || brain === "rules" || brain === "decision" ? brain : "rules";
+    const name: BrainName = brain === "random" || brain === "rules" || brain === "decision" || brain === "guard" ? brain : "rules";
     const seed = randomInt(2 ** 31);
     startRound(this.world, { seconds: config.roundSeconds, seed });
     // Random gets its own stream so its choices don't disturb spawn positions (paired seeds, BENCH-2).
-    this.brain = name === "random" ? randomBrain(seededRng((seed ^ 0x85ebca6b) >>> 0)) : name === "rules" ? rulesBrain() : decisionStandIn();
+    this.brain = name === "random" ? randomBrain(seededRng((seed ^ 0x85ebca6b) >>> 0)) : name === "rules" ? rulesBrain() : name === "guard" ? guardBrain() : decisionStandIn();
     this.state.brain = name;
     this.brainTick();
     this.syncState();
@@ -263,6 +263,7 @@ export class ArenaRoom extends Room {
     const g = this.state.guardian;
     g.pHunt = r.scores.hunt; g.pGuard = r.scores.guard; g.pShockwave = r.scores.shockwave;
     g.pFirewall = r.scores.firewall; g.pReboot = r.scores.reboot;
+    g.pick = r.pick;
     this.state.scoresKind = r.scoresKind;
     this.state.brainSource = r.source;
     this.lastThreat = r.threat;

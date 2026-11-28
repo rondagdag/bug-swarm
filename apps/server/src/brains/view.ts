@@ -5,6 +5,7 @@
  */
 import { ATTACK_RADIUS, EXIT, ZONES, zoneOf, type GuardianView, type Zone } from "@bugswarm/shared";
 import { availableActions, countWithin, type World } from "../sim/world.ts";
+import { mostAttackedRack } from "../sim/guardian.ts";
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -51,6 +52,7 @@ export function buildGuardianView(w: World): GuardianView {
       nearest_to_guardian_m: nearestGuardian === null ? null : r1(nearestGuardian),
     },
     bugs_by_zone: byZone,
+    firewall_target: mostAttackedRack(w).id,
     available_actions: availableActions(w),
   };
 }

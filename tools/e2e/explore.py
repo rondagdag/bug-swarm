@@ -33,7 +33,7 @@ class Stick:
     async def release(self):
         if self.down: await self.page.mouse.up(); self.down = False
 
-async def drive_to(proj, phone, stick, name, tx, tz, tol=0.6, timeout=12, stop=True):
+async def drive_to(proj, phone, stick, name, tx, tz, tol=0.6, timeout=12, stop=True, ease=2.5):
     for _ in range(int(timeout/0.15)):
         s = await state(proj)
         me = next((b for b in s["bugs"].values() if b["name"] == name), None)
@@ -42,7 +42,7 @@ async def drive_to(proj, phone, stick, name, tx, tz, tol=0.6, timeout=12, stop=T
         if d <= tol:
             if stop: await stick.release()
             return me
-        k = min(1.0, d / 2.5)  # ease off near the target, like a thumb does
+        k = min(1.0, d / ease)  # ease off near the target, like a thumb does (bigger ease = gentler)
         await stick.aim(k*(tx-me["x"])/d, k*(tz-me["z"])/d)
         await asyncio.sleep(0.15)
     await stick.release()
@@ -68,37 +68,27 @@ async def main():
         names = [await ph.text_content("#name") for ph in phones]
         print("phones:", names)
 
-        # --- 1. Start a Rules round from the keyboard ---
-        await proj.keyboard.press("2")
+        # --- 1. Mechanics round under the guard baseline (AI-4b): it never chases, so grab/carry/deliver
+        #        doesn't depend on where a hunter wanders. Brain checks (Rules/Random/Decision) come in section 6.
+        await proj.evaluate("window.__bs.presenter({ cmd: 'start', brain: 'guard' })")
         await asyncio.sleep(0.8)
         s = await state(proj)
-        note(s["phase"] == "playing" and s["total"] > 0, f"key 2 starts a round: {s['total']} tokens, {s['timeLeft']}s, guardian {s['g']['action']}")
+        note(s["phase"] == "playing" and s["total"] > 0, f"guard-baseline round starts: {s['total']} tokens, {s['timeLeft']}s, guardian {s['g']['action']}")
+        mech_round = s["round"]
         hud = await proj.text_content("#stats")
-        note("kept" in hud and "RULES" in hud, f"HUD shows round info: {' '.join(hud.split())}")
+        note("kept" in hud and "GUARD" in hud, f"HUD shows round info: {' '.join(hud.split())}")
         ph0 = await phones[0].text_content("#status")
         note("s" in ph0 and ("go steal" in ph0 or "zapped" in ph0), f"phone shows round status: '{ph0}'")
         rr = await phones[0].is_visible("#reroll")
         note(not rr, "reroll is hidden during a round")
-        # Phase 3: probability bars (PJ-3)
-        bars = await proj.evaluate("""() => [...document.querySelectorAll('#bars .bar')].map(r => ({
-            name: r.querySelector('.name').textContent, pct: r.querySelector('.pct').textContent,
-            chosen: r.classList.contains('chosen'), na: r.classList.contains('na'),
-            fillPx: r.querySelector('.fill').getBoundingClientRect().width,
-            trackPx: r.querySelector('.track').getBoundingClientRect().width }))""")
-        kind = await proj.text_content("#scoresKind")
-        chosen = [b["name"] for b in bars if b["chosen"]]
-        note(len(bars) == 5 and len(chosen) == 1 and all(b["pct"].endswith("%") or b["pct"] == "n/a" for b in bars),
-             f"5 labelled bars, one chosen ({chosen}), kind '{kind}': " + ", ".join(f"{b['name']} {b['pct']}" for b in bars))
-        # The fill's real pixel width must match its percentage (a CSS slip once drew every bar empty).
-        fills_ok = all(abs(b["fillPx"] - (0 if b["na"] else int(b["pct"][:-1]) / 100 * b["trackPx"])) < 0.2 * b["trackPx"] + 2 for b in bars)
-        note(fills_ok, "bar fills drawn to scale: " + ", ".join(f"{b['name']} {b['fillPx']:.0f}/{b['trackPx']:.0f}px" for b in bars))
-        badge = await proj.text_content("#brain")
-        note(badge.strip() == "RULES", f"Rules round badge: '{badge}'")
-        moves = set()
-        for _ in range(16):
-            s = await state(proj); moves.add(s["g"]["action"]); await asyncio.sleep(0.5)
-        note(len(moves) >= 1 and s["g"]["action"] in ("hunt", "guard", "shockwave", "firewall", "reboot"), f"Rules Guardian moves seen in 8 s: {sorted(moves)}")
         await proj.screenshot(path=SHOT+"p2-start.png")
+
+        # Let the Guardian reach its guard post before picking the rack it is NOT guarding.
+        prev = None
+        for _ in range(20):
+            s = await state(proj); pos = (round(s["g"]["x"], 1), round(s["g"]["z"], 1))
+            if pos == prev: break
+            prev = pos; await asyncio.sleep(0.3)
 
         # --- 2. Steal a token with phone 0: drive to the rack the Guardian is NOT guarding, channel, carry to exit ---
         s = await state(proj)
@@ -109,15 +99,24 @@ async def main():
         side = -4 if target["x"] <= 0 else 4  # outer edge: the Guardian comes from the centre
         await drive_to(proj, phones[0], stick0, names[0], target["x"] + side, target["z"] - 4, tol=1.0, timeout=10, stop=False)
         await drive_to(proj, phones[0], stick0, names[0], target["x"] + side, target["z"] + 1.5, tol=1.0, timeout=8, stop=False)
-        me = await drive_to(proj, phones[0], stick0, names[0], target["x"], target["z"] + 1.1, tol=0.4, timeout=6)
+        # Watch the phone's status from now on: with a gentle approach, the 1 s grab can finish mid-drive.
+        seen = {"grab": ""}
+        async def watch_grab():
+            while not seen.get("done"):
+                st = await phones[0].text_content("#status")
+                if "grabbing" in st: seen["grab"] = st
+                await asyncio.sleep(0.05)
+        watcher = asyncio.create_task(watch_grab())
+        # Final approach: gentle, since 6 m/s plus network lag overshoots a tight target by up to ~2 m (into zap range).
+        # Inside PICKUP_RANGE (1.5 m) of the rack and well north of the Guardian's post at z-2.
+        me = await drive_to(proj, phones[0], stick0, names[0], target["x"], target["z"] + 0.9, tol=0.5, timeout=8, ease=6)
         note(me is not None, f"phone 0 reached the back of {target['id']} by joystick")
-        grabbed_text = ""
         for _ in range(20):
-            st = await phones[0].text_content("#status")
-            if "grabbing" in st: grabbed_text = st
             s = await state(proj); me = next(b for b in s["bugs"].values() if b["name"] == names[0])
             if me["carrying"] or not me["alive"]: break
             await asyncio.sleep(0.1)
+        seen["done"] = True; await watcher
+        grabbed_text = seen["grab"]
         note(bool(grabbed_text), f"phone shows grab progress: '{grabbed_text}'")
         note(me["carrying"], f"phone 0 picked up a token (alive={me['alive']})")
         await proj.screenshot(path=SHOT+"p2-carrying.png")
@@ -145,12 +144,13 @@ async def main():
             if not me["alive"]:
                 zapped_seen = await phones[1].text_content("#status"); break
             d = math.hypot(s["g"]["x"]-me["x"], s["g"]["z"]-me["z"]) or 1
+            last = f"me ({me['x']:.1f},{me['z']:.1f}) guardian ({s['g']['x']:.1f},{s['g']['z']:.1f}) {s['g']['action']} d={d:.1f}"
             await stick1.aim((s["g"]["x"]-me["x"])/d, (s["g"]["z"]-me["z"])/d)
             await asyncio.sleep(0.15)
         await stick1.release()
         await asyncio.sleep(0.4)
         if not zapped_seen: zapped_seen = await phones[1].text_content("#status")
-        note("zapped" in zapped_seen, f"walking into the Guardian zaps you: '{zapped_seen}'")
+        note("zapped" in zapped_seen, f"walking into the Guardian zaps you: '{zapped_seen}'" + ("" if "zapped" in zapped_seen else f" [{last}]"))
         await proj.screenshot(path=SHOT+"p2-zap.png")
         await asyncio.sleep(3.2)
         s = await state(proj); me = next(b for b in s["bugs"].values() if b["name"] == names[1])
@@ -180,10 +180,32 @@ async def main():
         await proj.keyboard.press("1")
         await asyncio.sleep(0.6)
         s = await state(proj)
-        note(s["phase"] == "playing" and s["round"] == 2 and not await proj.is_visible("#result"), f"key 1 starts round 2 and hides the card (phase {s['phase']})")
+        note(s["phase"] == "playing" and s["round"] == mech_round + 1 and not await proj.is_visible("#result"), f"key 1 starts round {mech_round + 1} and hides the card (phase {s['phase']})")
         kind = await proj.text_content("#scoresKind"); badge = await proj.text_content("#brain")
         note(badge.strip() == "RANDOM" and "uniform" in kind, f"Random round: badge '{badge}', kind '{kind}'")
         await proj.screenshot(path=SHOT+"p3-random.png")
+        await proj.keyboard.press("s"); await asyncio.sleep(0.4)
+        await proj.keyboard.press("2"); await asyncio.sleep(0.8)
+        # Phase 3: probability bars (PJ-3)
+        bars = await proj.evaluate("""() => [...document.querySelectorAll('#bars .bar')].map(r => ({
+            name: r.querySelector('.name').textContent, pct: r.querySelector('.pct').textContent,
+            chosen: r.classList.contains('chosen'), na: r.classList.contains('na'),
+            fillPx: r.querySelector('.fill').getBoundingClientRect().width,
+            trackPx: r.querySelector('.track').getBoundingClientRect().width }))""")
+        kind = await proj.text_content("#scoresKind")
+        chosen = [b["name"] for b in bars if b["chosen"]]
+        note(len(bars) == 5 and len(chosen) == 1 and all(b["pct"].endswith("%") or b["pct"] == "n/a" for b in bars),
+             f"5 labelled bars, one chosen ({chosen}), kind '{kind}': " + ", ".join(f"{b['name']} {b['pct']}" for b in bars))
+        # The fill's real pixel width must match its percentage (a CSS slip once drew every bar empty).
+        fills_ok = all(abs(b["fillPx"] - (0 if b["na"] else int(b["pct"][:-1]) / 100 * b["trackPx"])) < 0.2 * b["trackPx"] + 2 for b in bars)
+        note(fills_ok, "bar fills drawn to scale: " + ", ".join(f"{b['name']} {b['fillPx']:.0f}/{b['trackPx']:.0f}px" for b in bars))
+        badge = await proj.text_content("#brain")
+        note(badge.strip() == "RULES", f"Rules round badge: '{badge}'")
+        moves = set()
+        for _ in range(16):
+            s = await state(proj); moves.add(s["g"]["action"]); await asyncio.sleep(0.5)
+        note(len(moves) >= 1 and s["g"]["action"] in ("hunt", "guard", "shockwave", "firewall", "reboot"), f"Rules Guardian moves seen in 8 s: {sorted(moves)}")
+        await proj.screenshot(path=SHOT+"p3-rules.png")
         await proj.keyboard.press("s"); await asyncio.sleep(0.4)
         await proj.keyboard.press("3"); await asyncio.sleep(0.8)
         badge = await proj.text_content("#brain"); cls = await proj.get_attribute("#brain", "class")
