@@ -28,6 +28,19 @@
       .label.tag.below { transform: translate(-50%, 25%); }
       #stats { font-size: 26px; margin-top: 4px; }
       #timer { font-variant-numeric: tabular-nums; font-weight: 800; }
+      #brainPanel { bottom: 20px; left: 24px; width: 520px; display: none; font-size: 24px; }
+      #brainPanel .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+      #brainPanel .kind { color: var(--quiet); font-size: 18px; }
+      .bar { display: grid; grid-template-columns: 140px 1fr 78px; align-items: center; gap: 10px; margin: 6px 0; }
+      .bar .track { height: 22px; border-radius: 6px; background: #27272a; overflow: hidden; }
+      .bar .fill { height: 100%; width: 0; background: #56B4E9; transition: width 0.3s; }
+      .bar .pct { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+      .bar.chosen .name::before { content: "▶ "; }
+      .bar.chosen .name, .bar.chosen .pct { color: #fff; font-weight: 800; }
+      .bar.chosen .fill { background: #F0E442; }
+      .bar.na { opacity: 0.4; }
+      .bar.na .pct { font-weight: 400; }
+      .badge.fallback { background: var(--warn); color: #111; }
       #result { inset: 0; display: none; align-items: center; justify-content: center; }
       #result .panel { min-width: 640px; max-width: 900px; font-size: 26px; line-height: 1.45; padding: 28px 36px; }
       #result h2 { margin: 0 0 6px; font-size: 52px; }
@@ -60,7 +73,11 @@
       <div><kbd>J</kbd>Open join by code: <span id="pOpen">off</span></div>
       <div><kbd>Q</kbd>Show / hide QR</div>
       <div><kbd>P</kbd>Hide this panel</div>
-      <div class="small" style="color:var(--quiet)" id="pNote">Phase 2: every brain plays a placeholder (always guard).</div>
+      <div class="small" style="color:var(--quiet)" id="pNote">Decision isn't wired yet (Phase 4): key 3 plays Rules and shows FALLBACK.</div>
+    </div>
+    <div id="brainPanel" class="hud panel" aria-label="Guardian's options this tick">
+      <div class="head"><b>Guardian's options</b><span class="kind" id="scoresKind"></span></div>
+      <div id="bars"></div>
     </div>
     <div id="notice" class="hud"><div class="panel" id="noticeText"></div></div>
     <div id="result" class="hud"><div class="panel" id="resultBody" role="status" aria-live="polite"></div></div>

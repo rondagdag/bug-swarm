@@ -147,7 +147,7 @@ try {
   check(projState.racks.every((r: any) => r.tokens === r.tokensStart && r.tokens > 0), "every rack is full at the start");
   await sleep(4500);
   check(projState.phase === "ended", "round ends on time");
-  check(results.length === 1 && typeof results[0].keptPct === "number" && results[0].actionCounts?.guard > 0,
+  check(results.length === 1 && typeof results[0].keptPct === "number" && Object.values(results[0].actionCounts ?? {}).reduce((a: number, b: any) => a + b, 0) > 0,
     `projector gets the round result (kept ${results[0]?.keptPct}%, guardian ${results[0]?.guardianWon ? "won" : "lost"})`);
   check(roundEnds.length === phones.length, `every phone gets its round end (${roundEnds.length}/${phones.length})`);
   presenter.send("presenter", { cmd: "start", brain: "rules" });

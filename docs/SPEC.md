@@ -102,10 +102,12 @@ Scaled once at round start from N (minimum N = 5 for the formulas):
 
 | ID | Quantity | Formula *(tune)* |
 |---|---|---|
-| BAL-1 | Tokens per rack | `clamp(round(8 + 0.6·N), 20, 200)` |
-| BAL-2 | Zap radius | `clamp(1.8 · sqrt(N / 30), 1.8, 4.0)` m |
+| BAL-1 | Tokens per rack | `clamp(round(15 + 1.3·N), 20, 800)` |
+| BAL-2 | Zap radius | `clamp(2.2 · sqrt(N / 30), 2.2, 4.0)` m |
 | BAL-3 | Shockwave radius | `clamp(6 · sqrt(N / 30), 6, 10)` m |
-| BAL-4 | Reboot rate | `max(1, round(N / 25))` tokens/s |
+| BAL-4 | Reboot rate | `max(0.25, N / 100)` tokens/s |
+
+Also tuned: carry speed **3.5 m/s** (G-5) and pickup time **1.0 s** (G-7). All knobs live in `TUNING` (`packages/shared`), set by the sweep in Phase 3 (see §10.3 and `docs/results/balance-phase3.md`).
 
 - **BAL-5** Balance target: under the **Rules** brain, the Guardian's win rate is 40–60% at N = 20, 100 and 300 with the default bot mix (§10.2). Random should do clearly worse, so action choice visibly matters.
 
@@ -113,7 +115,7 @@ Scaled once at round start from N (minimum N = 5 for the formulas):
 
 - **G-5** Speed 6 m/s; while carrying a token, 4 m/s *(tune)*.
 - **G-6** Dash: 12 m/s for 0.4 s, cooldown 3 s. Not allowed while carrying.
-- **G-7** Pickup is a **channel**: a non-carrying bug must stay within 1.5 m of a rack with tokens that isn't firewalled for 0.75 s *(tune)*. Moving out of range or being zapped cancels it. Only then is 1 token taken.
+- **G-7** Pickup is a **channel**: a non-carrying bug must stay within 1.5 m of a rack with tokens that isn't firewalled for 1.0 s *(tuned)*. Moving out of range or being zapped cancels it. Only then is 1 token taken.
 - **G-8** Delivery: a carrying bug within 1.5 m of the exit scores +1 personal point. The token counts as stolen.
 - **G-9** Zap: a bug within the zap radius (BAL-2) of the Guardian is zapped. A carried token returns to the **nearest rack, even if that rack is firewalled**. The bug respawns after 3 s.
 - **G-10** Bugs are clamped to the arena bounds. During `lobby`, bugs can move freely, but racks are inactive.
@@ -177,7 +179,7 @@ interface BrainResult {
 |---|---|---|
 | 1 | ≥ max(5, 0.08·N) bugs within the shockwave radius | `shockwave` |
 | 2 | a rack has ≥ max(4, 0.05·N) attackers **and** is the rack the Guardian is not at | `firewall` |
-| 3 | emptiest rack < 30% of its start **and** tokens stolen > 0 | `reboot` |
+| 3 | emptiest rack < 60% of its start **and** tokens stolen > 0 | `reboot` |
 | 4 | ≥ 3 bugs carrying tokens | `guard` |
 | 5 | otherwise | `hunt` |
 
@@ -374,7 +376,7 @@ After a Decision round, the presenter can open a replay of 3 key moments from th
 
 ### 10.3 Balance sweep (BAL-6)
 
-`tools/bench --sweep` varies the *(tune)* constants with Random and Rules only. The goal is BAL-5. The chosen values are committed to `packages/shared` **before** any published benchmark run.
+`npm run sweep` varies the `TUNING` knobs with Random and Rules only, plus a degenerate **reboot-spam** brain ("reboot whenever allowed") that the balance must not reward. The goal is BAL-5. The chosen values are committed to `packages/shared` **before** any published benchmark run.
 
 ### 10.4 Networked bots
 

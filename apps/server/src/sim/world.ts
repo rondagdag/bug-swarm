@@ -7,8 +7,8 @@
  * until then the caller picks the action (see guardian.ts `placeholderBrain`).
  */
 import {
-  ACTIONS, ARENA_HALF, ATTACK_RADIUS, BUG_CARRY_SPEED, BUG_DASH_SPEED, BUG_SPEED, DASH_COOLDOWN_SECONDS, DASH_SECONDS,
-  DELIVERY_RANGE, EXIT, GUARDIAN_START, GUARDIAN_WIN_KEEP_PCT, PICKUP_CHANNEL_SECONDS, PICKUP_RANGE, RACKS,
+  ACTIONS, ARENA_HALF, ATTACK_RADIUS, BUG_DASH_SPEED, BUG_SPEED, DASH_COOLDOWN_SECONDS, DASH_SECONDS,
+  DELIVERY_RANGE, EXIT, GUARDIAN_START, GUARDIAN_WIN_KEEP_PCT, PICKUP_RANGE, RACKS,
   RESPAWN_SECONDS, ROUND_SECONDS, SPAWN_Z, balanceFor, type Action, type Balance,
 } from "@bugswarm/shared";
 import { applyActionEffects, moveGuardian, refreshAction } from "./guardian.ts";
@@ -194,7 +194,7 @@ export function step(w: World, dtMs: number): RoundSummary | null {
       continue;
     }
     let dist: number;
-    if (b.carrying) dist = (dtMs * BUG_CARRY_SPEED) / 1000;
+    if (b.carrying) dist = (dtMs * w.balance.carrySpeed) / 1000;
     else {
       // A step that crosses dashUntil moves at dash speed only for the dash's remaining time.
       const dashMs = Math.max(0, Math.min(dtMs, b.dashUntil - t));
@@ -250,7 +250,7 @@ function pickupsAndDeliveries(w: World, dtMs: number) {
     if (!inRange) continue;
     b.channelRack = r.id;
     b.channelMs += dtMs;
-    if (b.channelMs >= PICKUP_CHANNEL_SECONDS * 1000) {
+    if (b.channelMs >= w.balance.channelSeconds * 1000) {
       r.tokens--; b.carrying = true; b.channelMs = 0; b.channelRack = null;
     }
   }

@@ -79,6 +79,20 @@ async def main():
         note("s" in ph0 and ("go steal" in ph0 or "zapped" in ph0), f"phone shows round status: '{ph0}'")
         rr = await phones[0].is_visible("#reroll")
         note(not rr, "reroll is hidden during a round")
+        # Phase 3: probability bars (PJ-3)
+        bars = await proj.evaluate("""() => [...document.querySelectorAll('#bars .bar')].map(r => ({
+            name: r.querySelector('.name').textContent, pct: r.querySelector('.pct').textContent,
+            chosen: r.classList.contains('chosen'), na: r.classList.contains('na') }))""")
+        kind = await proj.text_content("#scoresKind")
+        chosen = [b["name"] for b in bars if b["chosen"]]
+        note(len(bars) == 5 and len(chosen) == 1 and all(b["pct"].endswith("%") or b["pct"] == "n/a" for b in bars),
+             f"5 labelled bars, one chosen ({chosen}), kind '{kind}': " + ", ".join(f"{b['name']} {b['pct']}" for b in bars))
+        badge = await proj.text_content("#brain")
+        note(badge.strip() == "RULES", f"Rules round badge: '{badge}'")
+        moves = set()
+        for _ in range(16):
+            s = await state(proj); moves.add(s["g"]["action"]); await asyncio.sleep(0.5)
+        note(len(moves) >= 1 and s["g"]["action"] in ("hunt", "guard", "shockwave", "firewall", "reboot"), f"Rules Guardian moves seen in 8 s: {sorted(moves)}")
         await proj.screenshot(path=SHOT+"p2-start.png")
 
         # --- 2. Steal a token with phone 0: drive to the rack the Guardian is NOT guarding, channel, carry to exit ---
@@ -162,6 +176,14 @@ async def main():
         await asyncio.sleep(0.6)
         s = await state(proj)
         note(s["phase"] == "playing" and s["round"] == 2 and not await proj.is_visible("#result"), f"key 1 starts round 2 and hides the card (phase {s['phase']})")
+        kind = await proj.text_content("#scoresKind"); badge = await proj.text_content("#brain")
+        note(badge.strip() == "RANDOM" and "uniform" in kind, f"Random round: badge '{badge}', kind '{kind}'")
+        await proj.screenshot(path=SHOT+"p3-random.png")
+        await proj.keyboard.press("s"); await asyncio.sleep(0.4)
+        await proj.keyboard.press("3"); await asyncio.sleep(0.8)
+        badge = await proj.text_content("#brain"); cls = await proj.get_attribute("#brain", "class")
+        note("FALLBACK" in badge and "fallback" in (cls or ""), f"Decision round without Azure: badge '{badge}' (amber={'fallback' in (cls or '')})")
+        await proj.screenshot(path=SHOT+"p3-fallback.png")
         await proj.keyboard.press("s")
         await asyncio.sleep(0.5)
         s = await state(proj)

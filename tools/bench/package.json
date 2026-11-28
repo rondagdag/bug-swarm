@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "tsx run.ts",
+    "sweep": "tsx sweep.ts",
     "test": "vitest run",
     "typecheck": "tsc -p ."
   },

@@ -10,17 +10,18 @@ import { Room, ServerError, type Client } from "colyseus";
 import { StateView } from "@colyseus/schema";
 import { randomInt } from "node:crypto";
 import {
-  ACTIONS, BUG_COLORS, BUG_SHAPES, PICKUP_CHANNEL_SECONDS, RACKS, SIM_STEP_MS, randomBugName, zoneOf,
+  BUG_COLORS, BUG_SHAPES, RACKS, SIM_STEP_MS, randomBugName, zoneOf,
   type BrainName, type PhoneStatus, type PresenterMsg, type RoundResult,
 } from "@bugswarm/shared";
 import { ArenaState, Bug, Guardian, Rack } from "./state.ts";
 import { config } from "../config.ts";
 import { joinToken, randomRoomCode, RateLimiter, safeEqual, sanitizeInput, verifyJoinToken } from "../security.ts";
 import {
-  addBug, createWorld, removeBug as simRemoveBug, setGuardianAction, setInput, startRound, step, stopRound,
+  addBug, createWorld, removeBug as simRemoveBug, seededRng, setGuardianAction, setInput, startRound, step, stopRound,
   type RoundSummary, type World,
 } from "../sim/world.ts";
-import { placeholderBrain, threatLevel } from "../sim/guardian.ts";
+import { decisionStandIn, randomBrain, rulesBrain, type Brain, type BrainResult } from "../brains/brain.ts";
+import { buildGuardianView } from "../brains/view.ts";
 
 type Role = "presenter" | "spectator" | "bug";
 interface Auth { role: Role }
@@ -42,6 +43,8 @@ export class ArenaRoom extends Room {
   state = new ArenaState();
   private world: World = createWorld(randomInt(2 ** 31));
   private results: RoundResult[] = [];
+  private brain: Brain = rulesBrain();
+  private lastThreat: "low" | "medium" | "high" = "low";
   private meta = new Map<string, BugMeta>();
   private nextIdentity = 0;
   /** Bumped when open join turns off, so tokens handed out by /api/join stop working. */
@@ -222,10 +225,11 @@ export class ArenaRoom extends Room {
   private startRound(brain: unknown) {
     if (this.state.phase === "playing") return;
     const name: BrainName = brain === "random" || brain === "rules" || brain === "decision" ? brain : "rules";
-    startRound(this.world, { seconds: config.roundSeconds, seed: randomInt(2 ** 31) });
+    const seed = randomInt(2 ** 31);
+    startRound(this.world, { seconds: config.roundSeconds, seed });
+    // Random gets its own stream so its choices don't disturb spawn positions (paired seeds, BENCH-2).
+    this.brain = name === "random" ? randomBrain(seededRng((seed ^ 0x85ebca6b) >>> 0)) : name === "rules" ? rulesBrain() : decisionStandIn();
     this.state.brain = name;
-    this.state.brainSource = "placeholder"; // Phase 2: every brain plays the placeholder until Phase 3
-    this.state.scoresKind = "pickOnly";
     this.brainTick();
     this.syncState();
   }
@@ -244,14 +248,24 @@ export class ArenaRoom extends Room {
     this.syncState();
   }
 
-  /** Picks the Guardian's action for the next tick (AI-3). Phase 2: placeholder brain. */
+  /** Asks the round's brain for the next action (AI-3). Every brain gets the same view on the same tick. */
   private brainTick() {
     if (this.world.phase !== "playing") return;
-    const action = placeholderBrain(this.world);
-    setGuardianAction(this.world, action);
+    const view = buildGuardianView(this.world);
+    const result = this.brain.decide(view);
+    if (result instanceof Promise) return; // async brains (Decision) arrive in Phase 4
+    this.state.guardian.available = view.available_actions.join(",");
+    this.applyBrainResult(result);
+  }
+
+  private applyBrainResult(r: BrainResult) {
+    setGuardianAction(this.world, r.pick);
     const g = this.state.guardian;
-    const p = Object.fromEntries(ACTIONS.map((a) => [a, a === this.world.guardian.action ? 1 : 0]));
-    g.pHunt = p.hunt; g.pGuard = p.guard; g.pShockwave = p.shockwave; g.pFirewall = p.firewall; g.pReboot = p.reboot;
+    g.pHunt = r.scores.hunt; g.pGuard = r.scores.guard; g.pShockwave = r.scores.shockwave;
+    g.pFirewall = r.scores.firewall; g.pReboot = r.scores.reboot;
+    this.state.scoresKind = r.scoresKind;
+    this.state.brainSource = r.source;
+    this.lastThreat = r.threat;
   }
 
   private onRoundEnd(sum: RoundSummary) {
@@ -301,7 +315,7 @@ export class ArenaRoom extends Room {
     if (sg.xd !== gx) sg.xd = gx;
     if (sg.zd !== gz) sg.zd = gz;
     if (sg.action !== g.action) sg.action = g.action;
-    const threat = w.phase === "playing" ? threatLevel(w) : "low";
+    const threat = w.phase === "playing" ? this.lastThreat : "low";
     if (sg.threat !== threat) sg.threat = threat;
     if (sg.shockwaveReadyAt !== g.shockwaveReadyAt) sg.shockwaveReadyAt = g.shockwaveReadyAt;
     if (sg.firewallReadyAt !== g.firewallReadyAt) sg.firewallReadyAt = g.firewallReadyAt;
@@ -316,7 +330,7 @@ export class ArenaRoom extends Room {
       if (bug.alive !== sim.alive) bug.alive = sim.alive;
       if (bug.respawnAt !== sim.respawnAt) bug.respawnAt = sim.respawnAt;
       if (bug.carrying !== sim.carrying) bug.carrying = sim.carrying;
-      const ch = Math.min(100, Math.round((sim.channelMs / (PICKUP_CHANNEL_SECONDS * 1000)) * 100));
+      const ch = Math.min(100, Math.round((sim.channelMs / (w.balance.channelSeconds * 1000)) * 100));
       if (bug.channelPct !== ch) bug.channelPct = ch;
       if (bug.score !== sim.score) bug.score = sim.score;
     }

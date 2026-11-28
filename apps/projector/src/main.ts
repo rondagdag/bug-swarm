@@ -6,7 +6,7 @@
  */
 import { Client, type Room } from "@colyseus/sdk";
 import QRCode from "qrcode";
-import type { RoundResult } from "@bugswarm/shared";
+import { ACTIONS, type Action, type RoundResult } from "@bugswarm/shared";
 import { createScene } from "./scene.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -108,12 +108,45 @@ async function main() {
       $("timer").textContent = String(state.timeLeft ?? 0);
       const kept = state.tokensTotal ? Math.round(((state.tokensTotal - state.tokensStolen) / state.tokensTotal) * 100) : 100;
       $("kept").textContent = `${kept}%`;
-      const src = String(state.brainSource || state.brain || "").toUpperCase();
-      $("brain").textContent = `${String(state.brain).toUpperCase()}${src && src !== String(state.brain).toUpperCase() ? ` · ${src}` : ""}`;
+      // Badge = the brain that actually played the last move; amber when Decision fell back (PJ-3).
+      const chosen = String(state.brain).toUpperCase(), src = String(state.brainSource || state.brain || "").toUpperCase();
+      $("brain").textContent = src === chosen ? chosen : `${chosen} → ${src}`;
+      $("brain").className = "badge" + (src === "FALLBACK" || src === "BUDGET" ? " fallback" : "");
       $("threat").textContent = String(state.guardian?.threat ?? "low").toUpperCase();
     }
     if (state.phase === "playing") $("result").style.display = "none";
+    renderBars();
   };
+
+  // ---------- probability bars (PJ-3) ----------
+  const LABEL: Record<Action, string> = { hunt: "Hunt", guard: "Guard", shockwave: "Shockwave", firewall: "Firewall", reboot: "Reboot" };
+  const KIND: Record<string, string> = { probs: "model probabilities", pickOnly: "pick only (not probabilities)", uniform: "uniform: random pick" };
+  const rows = new Map<Action, HTMLElement>();
+  for (const a of ACTIONS) {
+    const row = document.createElement("div");
+    row.className = "bar";
+    row.innerHTML = '<span class="name"></span><span class="track"><span class="fill"></span></span><span class="pct"></span>';
+    (row.querySelector(".name") as HTMLElement).textContent = LABEL[a];
+    $("bars").append(row);
+    rows.set(a, row);
+  }
+  function renderBars() {
+    const g = state.guardian;
+    const show = state.phase === "playing" && !!g;
+    $("brainPanel").style.display = show ? "block" : "none";
+    if (!show) return;
+    const avail = new Set(String(g.available || "").split(",").filter(Boolean));
+    const score: Record<Action, number> = { hunt: g.pHunt, guard: g.pGuard, shockwave: g.pShockwave, firewall: g.pFirewall, reboot: g.pReboot };
+    $("scoresKind").textContent = KIND[state.scoresKind] ?? "";
+    for (const a of ACTIONS) {
+      const row = rows.get(a)!, na = !avail.has(a), p = Math.round((score[a] ?? 0) * 100);
+      row.classList.toggle("na", na);
+      row.classList.toggle("chosen", a === g.action);
+      (row.querySelector(".fill") as HTMLElement).style.width = `${na ? 0 : p}%`;
+      (row.querySelector(".pct") as HTMLElement).textContent = na ? "n/a" : `${p}%`;
+      row.setAttribute("aria-label", `${LABEL[a]}: ${na ? "not available" : `${p} percent`}${a === g.action ? ", chosen" : ""}`);
+    }
+  }
   room.onStateChange(hud);
 
   // ---------- results card (G-20) ----------

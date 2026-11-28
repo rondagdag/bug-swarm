@@ -6,7 +6,7 @@ import {
 } from "@bugswarm/shared";
 import { attackers, availableActions, zapWithin, type SimRack, type World } from "./world.ts";
 
-/** Phase 2 placeholder until the brains arrive in Phase 3: always guard. */
+/** Always guard. Kept as a fixed baseline for the bench; real brains live in src/brains. */
 export function placeholderBrain(_w: World): Action {
   return "guard";
 }
@@ -90,11 +90,3 @@ export function emptiestRack(w: World): SimRack {
 }
 
 
-/** Threat for display, shared by all brains until Decision answers it (AI-5c). */
-export function threatLevel(w: World): "low" | "medium" | "high" {
-  const kept = w.tokensTotal ? (w.tokensTotal - w.tokensStolen) / w.tokensTotal : 1;
-  if (kept < 0.7 || w.racks.some((r) => r.tokensStart > 0 && r.tokens / r.tokensStart < 0.25)) return "high";
-  const n = w.bugs.size;
-  if (w.racks.some((r) => attackers(w, r) >= Math.max(3, 0.03 * n))) return "medium";
-  return "low";
-}
