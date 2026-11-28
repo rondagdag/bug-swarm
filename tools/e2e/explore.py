@@ -1,11 +1,11 @@
 """Exploratory e2e session for Phase 2: projector (presenter) + 4 phones in headless Chrome."""
 import asyncio, math, json, sys
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeoutError
 
 import os
 BASE = os.environ.get("BASE", "http://localhost:2580")
 KEY = os.environ.get("ADMIN_KEY", "demo-key-123")
-SHOT = os.environ.get("SHOTS", "/tmp/") 
+SHOT = os.environ.get("SHOTS", "/tmp/")
 notes = []
 def note(ok, msg):
     notes.append(("OK  " if ok else "BUG ") + msg); print(("OK  " if ok else "BUG ") + msg, flush=True)
@@ -190,14 +190,23 @@ async def main():
 
         # --- 8. Phone reload ---
         await phones[2].reload()
-        await asyncio.sleep(2)
+        try:
+            await phones[2].wait_for_function(
+                "document.getElementById('sPlay').classList.contains('on') && document.getElementById('name').textContent !== '…'",
+                timeout=10000)
+        except PlaywrightTimeoutError:
+            pass
         t = await phones[2].text_content("body")
         on_play = await phones[2].is_visible("#sPlay")
-        note(True, f"phone reload -> play screen visible={on_play}; text: '{' '.join(t.split())[:120]}'")
+        reloaded_name = await phones[2].text_content("#name")
+        note(on_play and reloaded_name == names[2],
+             f"phone reload -> play screen visible={on_play}, same identity={reloaded_name == names[2]}; text: '{' '.join(t.split())[:120]}'")
 
         note(not errs, f"page errors: {errs or 'none'}")
         await b.close()
     print("\n".join(notes))
+    if any(line.startswith("BUG ") for line in notes):
+        sys.exit(1)
 
 if __name__ == '__main__':
     asyncio.run(main())
