@@ -12,9 +12,11 @@ export function buildGuardianView(w: World): GuardianView {
   const g = w.guardian;
   const byZone = Object.fromEntries(ZONES.map((z) => [z, 0])) as Record<Zone, number>;
   let carriers = 0, nearestExit: number | null = null, nearestGuardian: number | null = null;
+  const channeling = new Map<string, number>();
   for (const b of w.bugs.values()) {
     if (!b.alive) continue;
     byZone[zoneOf(b.x, b.z)]++;
+    if (b.channelRack) channeling.set(b.channelRack, (channeling.get(b.channelRack) ?? 0) + 1);
     if (b.carrying) {
       carriers++;
       const de = Math.hypot(b.x - EXIT.x, b.z - EXIT.z), dg = Math.hypot(b.x - g.x, b.z - g.z);
@@ -22,7 +24,6 @@ export function buildGuardianView(w: World): GuardianView {
       if (nearestGuardian === null || dg < nearestGuardian) nearestGuardian = dg;
     }
   }
-  const channeling = (id: string) => [...w.bugs.values()].filter((b) => b.alive && b.channelRack === id).length;
   return {
     round_seconds_left: Math.max(0, Math.ceil((w.roundEndsAt - w.now) / 1000)),
     n_bugs: w.bugs.size,
@@ -40,7 +41,7 @@ export function buildGuardianView(w: World): GuardianView {
       tokens_left: r.tokens,
       tokens_left_pct: r.tokensStart ? r1((r.tokens / r.tokensStart) * 100) : 0,
       attackers: countWithin(w, r.x, r.z, ATTACK_RADIUS),
-      channeling: channeling(r.id),
+      channeling: channeling.get(r.id) ?? 0,
       firewalled: w.now < r.firewalledUntil,
       distance_from_guardian: r1(Math.hypot(r.x - g.x, r.z - g.z)),
     })),

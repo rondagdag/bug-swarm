@@ -76,6 +76,14 @@ describe("Rules brain (AI-5)", () => {
     expect(pick(view({ racks: [{ attackers: 6, distance_from_guardian: 2 }] })).row).not.toBe(2);
     expect(pick(view({ racks: [{ attackers: 6, distance_from_guardian: 15, firewalled: true }] })).row).not.toBe(2);
   });
+  it("row 2 doesn't fire when the rack the firewall would lock is the one the Guardian guards (review #1)", () => {
+    // Rack 1 (far) has 6 attackers, rack 2 (where the Guardian stands) has 9: the sim would lock rack 2.
+    const v = view({ racks: [{ attackers: 6, distance_from_guardian: 15 }, { attackers: 9, distance_from_guardian: 2 }] });
+    expect(pick(v).row).not.toBe(2);
+    // Same counts, but the busiest rack is the far one: firewall it.
+    const v2 = view({ racks: [{ attackers: 9, distance_from_guardian: 15 }, { attackers: 6, distance_from_guardian: 2 }] });
+    expect(pick(v2)).toEqual({ pick: "firewall", row: 2 });
+  });
   it("row 3: reboot when a rack is low and it's allowed", () => {
     const v = view({ tokens_kept_pct: 80, racks: [{ tokens_left_pct: 20 }], available_actions: ["hunt", "guard", "reboot"] });
     expect(pick(v)).toEqual({ pick: "reboot", row: 3 });
@@ -115,12 +123,32 @@ describe("threat (AI-5c) and the Decision stand-in", () => {
   it("rates threat from the view", () => {
     expect(threatFrom(view())).toBe("low");
     expect(threatFrom(view({ racks: [{ attackers: 4 }] }))).toBe("medium");
-    expect(threatFrom(view({ tokens_kept_pct: 65 }))).toBe("high");
+    expect(threatFrom(view({ tokens_kept_pct: 64 }))).toBe("high");    // within 5 points of the 60% line
+    expect(threatFrom(view({ tokens_kept_pct: 66 }))).toBe("low");
     expect(threatFrom(view({ racks: [{ tokens_left_pct: 20 }] }))).toBe("high");
   });
   it("Decision without Azure config plays Rules and says 'fallback'", () => {
     const r = sync(decisionStandIn().decide(view()));
     expect(r.source).toBe("fallback");
     expect(r.pick).toBe("hunt");
+  });
+});
+
+describe("Rules and the sim agree on the firewall's rack", () => {
+  it("firewallTarget(view) is the rack the sim locks, across 300 random worlds", async () => {
+    const { mostAttackedRack } = await import("../sim/guardian.ts");
+    const { firewallTarget } = await import("./brain.ts");
+    for (let seed = 1; seed <= 300; seed++) {
+      const w = createWorld(seed);
+      const rng = seededRng(seed * 7);
+      for (let i = 0; i < 30; i++) addBug(w, `b${i}`);
+      startRound(w, { seconds: 90 });
+      for (const b of w.bugs.values()) {
+        const r = RACKS[Math.floor(rng() * 3)];
+        b.x = r.x + (rng() * 10 - 5); b.z = r.z + (rng() * 10 - 5);
+      }
+      w.guardian.x = rng() * 30 - 15; w.guardian.z = rng() * 30 - 15;
+      expect(firewallTarget(buildGuardianView(w)).id).toBe(mostAttackedRack(w).id);
+    }
   });
 });

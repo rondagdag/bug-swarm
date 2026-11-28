@@ -33,7 +33,7 @@
       #brainPanel .kind { color: var(--quiet); font-size: 18px; }
       .bar { display: grid; grid-template-columns: 140px 1fr 78px; align-items: center; gap: 10px; margin: 6px 0; }
       .bar .track { height: 22px; border-radius: 6px; background: #27272a; overflow: hidden; }
-      .bar .fill { height: 100%; width: 0; background: #56B4E9; transition: width 0.3s; }
+      .bar .fill { display: block; height: 100%; width: 0; background: #56B4E9; transition: width 0.3s; }
       .bar .pct { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
       .bar.chosen .name::before { content: "▶ "; }
       .bar.chosen .name, .bar.chosen .pct { color: #fff; font-weight: 800; }

@@ -3,7 +3,7 @@
  * Future brains (Decision in Phase 4, an LLM, a local model, a router) implement the same interface.
  */
 import {
-  ACTIONS, ATTACK_RADIUS, type Action, type ActionScores, type BrainName, type BrainSource, type GuardianView,
+  ACTIONS, ATTACK_RADIUS, GUARDIAN_WIN_KEEP_PCT, type Action, type ActionScores, type BrainName, type BrainSource, type GuardianView,
   type ScoresKind, type Threat,
 } from "@bugswarm/shared";
 
@@ -23,10 +23,13 @@ export interface Brain {
 
 const zeroScores = () => Object.fromEntries(ACTIONS.map((a) => [a, 0])) as ActionScores;
 
-/** Threat for display (AI-5c), shared by all brains until Decision answers it. */
+/**
+ * Threat for display (AI-5c), shared by all brains until Decision answers it.
+ * "High" means close to losing: within 5 points of the 60% win line, or a rack nearly empty.
+ */
 export function threatFrom(view: GuardianView): Threat {
   const n = view.n_bugs;
-  if (view.tokens_kept_pct < 70 || view.racks.some((r) => r.tokens_left_pct < 25)) return "high";
+  if (view.tokens_kept_pct < GUARDIAN_WIN_KEEP_PCT + 5 || view.racks.some((r) => r.tokens_left_pct < 25)) return "high";
   if (view.racks.some((r) => r.attackers >= Math.max(3, 0.03 * n))) return "medium";
   return "low";
 }
@@ -55,14 +58,22 @@ export const RULES = {
   guardCarriers: 3,                           // row 4: carriers on the field
 };
 
+/** The rack the sim's firewall will lock: most attackers, ties to the rack nearest the Guardian (G-14). */
+export function firewallTarget(view: GuardianView) {
+  return view.racks.reduce((best, r) =>
+    r.attackers > best.attackers || (r.attackers === best.attackers && r.distance_from_guardian < best.distance_from_guardian) ? r : best);
+}
+
 /** Strict precedence (AI-5a). Returns the first row whose action is available, with the reason. */
 export function rulesPick(view: GuardianView): { pick: Action; row: number } {
   const n = view.n_bugs, avail = new Set(view.available_actions);
+  // Row 2 must judge the rack the firewall will actually lock, not just any far rack.
+  const fw = firewallTarget(view);
   const rows: [number, Action, boolean][] = [
     [1, "shockwave", view.guardian.bugs_within_shockwave >= Math.max(RULES.shockwaveMin, RULES.shockwavePerBug * n)],
-    [2, "firewall", view.racks.some((r) =>
-      !r.firewalled && r.attackers >= Math.max(RULES.firewallMin, RULES.firewallPerBug * n) && r.distance_from_guardian > RULES.firewallFarM)],
-    [3, "reboot", Math.min(...view.racks.map((r) => r.tokens_left_pct)) < RULES.rebootBelowPct && view.tokens_kept_pct < 100],
+    [2, "firewall", !fw.firewalled && fw.attackers >= Math.max(RULES.firewallMin, RULES.firewallPerBug * n) && fw.distance_from_guardian > RULES.firewallFarM],
+    // "Something was stolen" is already part of reboot's availability (§4.4).
+    [3, "reboot", Math.min(...view.racks.map((r) => r.tokens_left_pct)) < RULES.rebootBelowPct],
     [4, "guard", view.carriers.count >= RULES.guardCarriers],
     [5, "hunt", true],
   ];

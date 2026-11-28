@@ -50,7 +50,7 @@ async def drive_to(proj, phone, stick, name, tx, tz, tol=0.6, timeout=12, stop=T
 
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(
+        b = await p.chromium.launch(executable_path=os.environ.get("CHROME") or None,
             args=["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader","--ignore-gpu-blocklist"])
         proj = await b.new_page(viewport={"width":1600,"height":900})
         errs = []
@@ -82,11 +82,16 @@ async def main():
         # Phase 3: probability bars (PJ-3)
         bars = await proj.evaluate("""() => [...document.querySelectorAll('#bars .bar')].map(r => ({
             name: r.querySelector('.name').textContent, pct: r.querySelector('.pct').textContent,
-            chosen: r.classList.contains('chosen'), na: r.classList.contains('na') }))""")
+            chosen: r.classList.contains('chosen'), na: r.classList.contains('na'),
+            fillPx: r.querySelector('.fill').getBoundingClientRect().width,
+            trackPx: r.querySelector('.track').getBoundingClientRect().width }))""")
         kind = await proj.text_content("#scoresKind")
         chosen = [b["name"] for b in bars if b["chosen"]]
         note(len(bars) == 5 and len(chosen) == 1 and all(b["pct"].endswith("%") or b["pct"] == "n/a" for b in bars),
              f"5 labelled bars, one chosen ({chosen}), kind '{kind}': " + ", ".join(f"{b['name']} {b['pct']}" for b in bars))
+        # The fill's real pixel width must match its percentage (a CSS slip once drew every bar empty).
+        fills_ok = all(abs(b["fillPx"] - (0 if b["na"] else int(b["pct"][:-1]) / 100 * b["trackPx"])) < 0.2 * b["trackPx"] + 2 for b in bars)
+        note(fills_ok, "bar fills drawn to scale: " + ", ".join(f"{b['name']} {b['fillPx']:.0f}/{b['trackPx']:.0f}px" for b in bars))
         badge = await proj.text_content("#brain")
         note(badge.strip() == "RULES", f"Rules round badge: '{badge}'")
         moves = set()
