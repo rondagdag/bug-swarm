@@ -23,6 +23,8 @@ const phoneDist = resolve(here, "../../phone/dist");
 const codeGuesses = new FailureLimiter(20, 10 * 60_000);
 // Backstop for attackers spread over many addresses: code join pauses for everyone (QR links still work).
 const allGuesses = new FailureLimiter(500, 10 * 60_000);
+// Failed /metrics keys per IP, so the endpoint isn't a fast presenter-key guessing oracle (NFR-2).
+const metricsGuesses = new FailureLimiter(20, 10 * 60_000);
 
 const server = defineServer({
   rooms: { arena: defineRoom(ArenaRoom) },
@@ -33,8 +35,10 @@ const server = defineServer({
 
     // NFR-2: operator numbers, behind the presenter key (Authorization: Bearer <ADMIN_KEY>).
     app.get("/metrics", (req, res) => {
-      const auth = String(req.headers.authorization ?? "");
-      if (!config.presenterKey || !safeEqual(auth, `Bearer ${config.presenterKey}`)) { res.status(401).json({ error: "presenter key required" }); return; }
+      const auth = String(req.headers.authorization ?? ""), ip = ipKey(req.ip ?? "?"), now = Date.now();
+      if (metricsGuesses.blocked(ip, now)) { res.status(429).json({ error: "Too many tries. Wait a few minutes." }); return; }
+      if (!config.presenterKey || !safeEqual(auth, `Bearer ${config.presenterKey}`)) { metricsGuesses.fail(ip, now); res.status(401).json({ error: "presenter key required" }); return; }
+      dailyBudget.roll();
       const rooms = [...roomCodes.values()].map((e) => e.room.metrics());
       res.json({
         at: new Date().toISOString(), uptimeS: Math.round(process.uptime()),

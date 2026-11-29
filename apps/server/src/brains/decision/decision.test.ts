@@ -89,6 +89,26 @@ describe("DecisionClient", () => {
     expect(tokenProvider).toHaveBeenCalledTimes(1);
     expect(((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>).Authorization).toBe("Bearer tok");
   });
+  it("the timeout covers getting the Entra ID token, and a slow token fetch is shared, not repeated (AI-10)", async () => {
+    let resolveToken!: (t: { token: string; expiresOnTimestamp: number }) => void;
+    const tokenProvider = vi.fn(() => new Promise<{ token: string; expiresOnTimestamp: number }>((r) => { resolveToken = r; }));
+    const fetchImpl = vi.fn(async () => okJson({ answers: { next_move: { choice: "hunt" } } }));
+    const c = createDecisionClient({ endpoint: "https://x", deployment: "d", timeoutMs: 30, fetchImpl: fetchImpl as typeof fetch, tokenProvider });
+    // A hung credential used to hang the call (and the room's one-call gate) forever.
+    await expect(c.call(view())).rejects.toMatchObject({ kind: "timeout" });
+    await expect(c.call(view())).rejects.toMatchObject({ kind: "timeout" });
+    expect(tokenProvider).toHaveBeenCalledTimes(1);
+    resolveToken({ token: "late", expiresOnTimestamp: Date.now() + 3600_000 });
+    await expect(c.call(view())).resolves.toMatchObject({ pick: "hunt" });
+    expect(tokenProvider).toHaveBeenCalledTimes(1);
+  });
+  it("cancels the body of an HTTP error so the socket is freed", async () => {
+    const cancel = vi.fn();
+    const res = new Response(new ReadableStream({ cancel }), { status: 503 });
+    const c = createDecisionClient({ endpoint: "https://x", deployment: "d", apiKey: "k", timeoutMs: 450, fetchImpl: (async () => res) as typeof fetch });
+    await expect(c.call(view())).rejects.toMatchObject({ kind: "http", status: 503 });
+    expect(cancel).toHaveBeenCalled();
+  });
   it("times out, and classifies HTTP, network and parse failures", async () => {
     const slow = (async (_u: string, init: RequestInit) => new Promise((_, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted"))))) as unknown as typeof fetch;
     const mk = (fetchImpl: typeof fetch) => createDecisionClient({ endpoint: "https://x", deployment: "d", apiKey: "k", timeoutMs: 30, fetchImpl });
@@ -157,6 +177,15 @@ describe("budgets", () => {
     expect(d.exhausted).toBe(true);
     t = Date.parse("2026-12-02T00:00:01Z");
     expect(d.exhausted).toBe(false);
+  });
+  it("the daily count shown by /metrics rolls over at midnight too, even with no calls", () => {
+    let t = Date.parse("2026-12-01T23:59:00Z");
+    const d = new DailyBudget(5, () => t);
+    d.use(); d.use();
+    t = Date.parse("2026-12-02T00:00:01Z");
+    expect(d.left).toBe(5);
+    d.roll();
+    expect(d.used).toBe(0);
   });
 });
 

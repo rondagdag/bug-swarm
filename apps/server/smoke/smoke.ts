@@ -223,6 +223,10 @@ try {
   const room0 = m.rooms?.[0];
   check(m.decision?.configured === true && room0?.decision?.calls > 0 && room0?.decision?.failures >= 5 && typeof room0?.simStepMs?.p95 === "number",
     `/metrics: ${room0?.decision?.calls} calls, ${room0?.decision?.failures} failures, breaker ${room0?.decision?.breaker}, sim step p95 ${room0?.simStepMs?.p95} ms`);
+  // Wrong keys are rate-limited per IP, so /metrics isn't a fast presenter-key oracle. Runs last: it locks this IP out.
+  let lastStatus = 0;
+  for (let i = 0; i < 20; i++) lastStatus = (await fetch(`${url}/metrics`, { headers: { authorization: "Bearer guess" } })).status;
+  check(lastStatus === 429, `/metrics locks out repeated wrong keys (status ${lastStatus})`);
 
   // Tick log (TEL-1): start, ticks with the view and source, end.
   presenter.send("presenter", { cmd: "stop" });

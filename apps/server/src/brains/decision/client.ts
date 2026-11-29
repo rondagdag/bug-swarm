@@ -46,9 +46,13 @@ export function buildRequest(view: GuardianView, deployment: string, set: Option
   return { model: deployment, state: view, questions };
 }
 
-/** Entra ID token, cached until 60 s before expiry (AI-7). */
+/**
+ * Entra ID token, cached until 60 s before expiry (AI-7). One fetch at a time: a call that times out
+ * while the credential is still working leaves the fetch running, and the next call joins it.
+ */
 function entraTokens(provider?: DecisionClientOpts["tokenProvider"]) {
   let cache: { token: string; expiresOnTimestamp: number } | null = null;
+  let pending: Promise<{ token: string; expiresOnTimestamp: number }> | null = null;
   const get = provider ?? (async () => {
     const { DefaultAzureCredential } = await import("@azure/identity");
     const t = await new DefaultAzureCredential().getToken("https://cognitiveservices.azure.com/.default");
@@ -56,9 +60,20 @@ function entraTokens(provider?: DecisionClientOpts["tokenProvider"]) {
     return t;
   });
   return async () => {
-    if (!cache || cache.expiresOnTimestamp - Date.now() < 60_000) cache = await get();
+    if (!cache || cache.expiresOnTimestamp - Date.now() < 60_000) {
+      pending ??= get().finally(() => { pending = null; });
+      cache = await pending;
+    }
     return cache.token;
   };
+}
+
+/** Rejects when the call's deadline passes, so a slow step (e.g. the credential) can't outlive AI-10's timeout. */
+function untilAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(new Error("aborted"));
+    else signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+  });
 }
 
 export function createDecisionClient(o: DecisionClientOpts): DecisionClient {
@@ -76,8 +91,11 @@ export function createDecisionClient(o: DecisionClientOpts): DecisionClient {
       try {
         let auth: Record<string, string>;
         try {
-          auth = o.apiKey ? { "api-key": o.apiKey } : { Authorization: `Bearer ${await token!()}` };
+          // AI-10: the timeout covers the token too. A hung credential would otherwise hold the room's
+          // one-call gate forever without a single failure reaching the breaker.
+          auth = o.apiKey ? { "api-key": o.apiKey } : { Authorization: `Bearer ${await Promise.race([token!(), untilAborted(ctrl.signal)])}` };
         } catch (e) {
+          if (ctrl.signal.aborted) throw new DecisionError("timeout", `no Entra ID token within ${o.timeoutMs} ms`);
           throw new DecisionError("auth", `could not get an Entra ID token: ${(e as Error).message}`);
         }
         let res: Response;
@@ -93,7 +111,11 @@ export function createDecisionClient(o: DecisionClientOpts): DecisionClient {
           throw new DecisionError("network", (e as Error).message);
         }
         // Never echo the body into logs: it can carry request details. Status is enough.
-        if (!res.ok) throw new DecisionError("http", `HTTP ${res.status}`, res.status);
+        if (!res.ok) {
+          // Unread bodies pin the keep-alive socket until GC (undici); drop it.
+          res.body?.cancel().catch(() => {});
+          throw new DecisionError("http", `HTTP ${res.status}`, res.status);
+        }
         let json: unknown;
         try { json = await res.json(); }
         catch { throw new DecisionError(ctrl.signal.aborted ? "timeout" : "parse", ctrl.signal.aborted ? `no answer within ${o.timeoutMs} ms` : "response is not JSON"); }

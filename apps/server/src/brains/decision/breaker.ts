@@ -81,8 +81,10 @@ export class DailyBudget extends CallBudget {
     this.day = this.today();
   }
   private today() { return new Date(this.now()).toISOString().slice(0, 10); }
-  private roll() { const d = this.today(); if (d !== this.day) { this.day = d; this.used = 0; } }
+  /** Starts a new day's count after UTC midnight. /metrics calls it so an idle server doesn't show yesterday's count. */
+  roll() { const d = this.today(); if (d !== this.day) { this.day = d; this.used = 0; } }
   override get exhausted() { this.roll(); return super.exhausted; }
+  override get left() { this.roll(); return super.left; }
   override use() { this.roll(); super.use(); }
 }
 
