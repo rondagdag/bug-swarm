@@ -84,39 +84,55 @@ async def main():
         note(not rr, "reroll is hidden during a round")
         await proj.screenshot(path=SHOT+"p2-start.png")
 
+        async def guardian_settles():
+            """Wait until the Guardian stops walking (it's slower than a bug, so it can still be en route)."""
+            prev = None
+            for _ in range(30):
+                s = await state(proj); pos = (round(s["g"]["x"], 1), round(s["g"]["z"], 1))
+                if pos == prev: return
+                prev = pos; await asyncio.sleep(0.3)
         # Let the Guardian reach its guard post before picking the rack it is NOT guarding.
-        prev = None
-        for _ in range(20):
-            s = await state(proj); pos = (round(s["g"]["x"], 1), round(s["g"]["z"], 1))
-            if pos == prev: break
-            prev = pos; await asyncio.sleep(0.3)
+        await guardian_settles()
 
         # --- 2. Steal a token with phone 0: drive to the rack the Guardian is NOT guarding, channel, carry to exit ---
         s = await state(proj)
         g = s["g"]
         target = max(s["racks"], key=lambda r: math.hypot(r["x"]-g["x"], r["z"]-g["z"]))
         stick0 = Stick(phones[0])
-        # "Guard" parks on the rack's south side, so go around the back (north side is out of zap range).
-        side = -4 if target["x"] <= 0 else 4  # outer edge: the Guardian comes from the centre
-        await drive_to(proj, phones[0], stick0, names[0], target["x"] + side, target["z"] - 4, tol=1.0, timeout=10, stop=False)
-        await drive_to(proj, phones[0], stick0, names[0], target["x"] + side, target["z"] + 1.5, tol=1.0, timeout=8, stop=False)
-        # Watch the phone's status from now on: with a gentle approach, the 1 s grab can finish mid-drive.
-        seen = {"grab": ""}
-        async def watch_grab():
-            while not seen.get("done"):
-                st = await phones[0].text_content("#status")
-                if "grabbing" in st: seen["grab"] = st
-                await asyncio.sleep(0.05)
-        watcher = asyncio.create_task(watch_grab())
-        # Final approach: gentle, since 6 m/s plus network lag overshoots a tight target by up to ~2 m (into zap range).
-        # Inside PICKUP_RANGE (1.5 m) of the rack and well north of the Guardian's post at z-2.
-        me = await drive_to(proj, phones[0], stick0, names[0], target["x"], target["z"] + 0.9, tol=0.5, timeout=8, ease=6)
-        note(me is not None, f"phone 0 reached the back of {target['id']} by joystick")
-        for _ in range(20):
-            s = await state(proj); me = next(b for b in s["bugs"].values() if b["name"] == names[0])
-            if me["carrying"] or not me["alive"]: break
-            await asyncio.sleep(0.1)
-        seen["done"] = True; await watcher
+        # A real player who gets zapped respawns and tries again; do the same once, since the slow Guardian can
+        # still be walking to its post when we arrive (its path can skim the back of the rack).
+        for attempt in (1, 2):
+            # "Guard" parks on the rack's south side, so go around the back (north side is out of zap range).
+            side = -4 if target["x"] <= 0 else 4  # outer edge: the Guardian comes from the centre
+            await drive_to(proj, phones[0], stick0, names[0], target["x"] + side, target["z"] - 4, tol=1.0, timeout=10, stop=False)
+            await drive_to(proj, phones[0], stick0, names[0], target["x"] + side, target["z"] + 1.5, tol=1.0, timeout=8, stop=False)
+            # Our approach makes this rack "attacked", so the Guardian walks over to guard it. Its path can
+            # skim the back of the rack, so wait for it to reach its post in front before the final approach.
+            await guardian_settles()
+            # Watch the phone's status from now on: with a gentle approach, the 1 s grab can finish mid-drive.
+            seen = {"grab": ""}
+            async def watch_grab():
+                while not seen.get("done"):
+                    st = await phones[0].text_content("#status")
+                    if "grabbing" in st: seen["grab"] = st
+                    await asyncio.sleep(0.05)
+            watcher = asyncio.create_task(watch_grab())
+            # Final approach: gentle, since 6 m/s plus network lag overshoots a tight target by up to ~2 m (into zap range).
+            # Inside PICKUP_RANGE (1.5 m) of the rack and well north of the Guardian's post at z-2.
+            me = await drive_to(proj, phones[0], stick0, names[0], target["x"], target["z"] + 0.9, tol=0.5, timeout=8, ease=6)
+            reached = me is not None
+            for _ in range(20):
+                s = await state(proj); me = next(b for b in s["bugs"].values() if b["name"] == names[0])
+                if me["carrying"] or not me["alive"]: break
+                await asyncio.sleep(0.1)
+            seen["done"] = True; await watcher
+            if me["carrying"] or attempt == 2: break
+            print(f"INFO zapped during the grab (attempt {attempt}): respawning and trying again")
+            for _ in range(60):
+                s = await state(proj); me = next(b for b in s["bugs"].values() if b["name"] == names[0])
+                if me["alive"]: break
+                await asyncio.sleep(0.1)
+        note(reached or me["carrying"], f"phone 0 reached the back of {target['id']} by joystick")  # a mid-approach grab counts
         grabbed_text = seen["grab"]
         note(bool(grabbed_text), f"phone shows grab progress: '{grabbed_text}'")
         note(me["carrying"], f"phone 0 picked up a token (alive={me['alive']})")

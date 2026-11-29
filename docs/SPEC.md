@@ -102,7 +102,7 @@ Scaled once at round start from N (minimum N = 5 for the formulas):
 
 | ID | Quantity | Formula *(tune)* |
 |---|---|---|
-| BAL-1 | Tokens per rack | `clamp(round(15 + 1.25·N), 20, 800)` |
+| BAL-1 | Tokens per rack | `clamp(round(22 + 1.25·N), 20, 800)` |
 | BAL-2 | Zap radius | `clamp(2.2 · sqrt(N / 30), 2.2, 4.0)` m |
 | BAL-3 | Shockwave radius | `clamp(6 · sqrt(N / 30), 6, 10)` m |
 | BAL-4 | Reboot rate | `max(0.25, N / 100)` tokens/s |
@@ -122,7 +122,7 @@ Also tuned: carry speed **3.5 m/s** (G-5) and pickup time **1.0 s** (G-7). All k
 
 ### 4.4 Guardian actions
 
-The Guardian runs exactly one action. Movement speed is 7 m/s. **Every action zaps bugs within the zap radius while it runs**, except while standing still in `reboot`.
+The Guardian runs exactly one action. Movement speed is 5 m/s (`TUNING.guardianSpeed`): slower than a walking bug (6 m/s), faster than a carrier (3.5 m/s). **Every action zaps bugs within the zap radius while it runs**, except while standing still in `reboot`.
 
 | ID | Action | Behaviour | Constraint (action is *unavailable* when…) |
 |---|---|---|---|

@@ -13,16 +13,19 @@ Bots: `mixed` (50% greedy, 30% evasive, 20% wander), 90 s rounds, paired seeds. 
 
 | Brain | Win rate N=20 / 100 / 300 | Mean tokens kept N=20 / 100 / 300 |
 |---|---|---|
-| Rules | **38% / 55% / 50%** (target 40–60%: N=100 and 300 met; N=20 2 points under, CI 24–53%) | 57.5% / 61.4% / 59.1% |
-| Random | 25% / 35% / 15% | 56.0% / 56.5% / 52.5% |
-| Reboot-spam | 0% / 0% / 0% | 35.7% / 36.1% / 34.2% |
+| Rules | **43% / 57% / 45%** (target 40–60%: met) | 59.1% / 61.1% / 59.0% |
+| Random | 28% / 25% / 0% | 57.0% / 55.0% / 48.3% |
+| Reboot-spam | 0% / 0% / 0% | — |
 
 Reproduce: `npm run confirm -w tools/bench` (deterministic: same seeds, same numbers).
 
-Why `tokenPerBug` 1.25: at 1.3 Rules won 45/68/54% (N=100 too high); at 1.2 it won 23/60/35%. Win rate is steep around the 60% line, so 1.25 is the closest fit on a single knob.
+History of the knobs:
+- `tokenPerBug` 1.3 → 1.25 after the firewall fix made Rules stronger (68% at N=100).
+- **Guardian speed 7 → 5 m/s** after playtesting: at 7 m/s it out-ran every bug (6 m/s), so it caught people too often. At 5 m/s, walking away works; carriers (3.5 m/s) still can't escape.
+- Slower Guardian alone dropped Rules to 5% at N=20, so `tokenBase` 15 → 22. Small crowds are steep on this knob (19 → 18%, 25 → 85%).
 
-Winning `TUNING`: `tokenBase 15, tokenPerBug 1.25, tokenMin 20, tokenMax 800, zapBase 2.2, zapMax 4, shockBase 6, shockMax 10, rebootPerBugs 100, rebootMin 0.25, carrySpeed 3.5, channelSeconds 1.0`.
+Winning `TUNING`: `tokenBase 22, tokenPerBug 1.25, tokenMin 20, tokenMax 800, zapBase 2.2, zapMax 4, shockBase 6, shockMax 10, rebootPerBugs 100, rebootMin 0.25, carrySpeed 3.5, channelSeconds 1.0, guardianSpeed 5`.
 
 ## Open issue
 
-**The gap to Random is now real but uneven: 13 / 20 / 35 points on win rate, 1.5–6.6 points on tokens kept.** It's smallest at N=20, where zaps from simply standing near a few bugs do most of the work. If Decision should look visibly smarter on stage at small crowds, the actions need more distinct consequences (see the Phase 3 PR for options).
+**The gap to Random is now 15 / 32 / 45 points on win rate.** It's smallest at N=20, where zaps from simply standing near a few bugs do most of the work. If Decision should look visibly smarter on stage at small crowds, the actions need more distinct consequences (see the Phase 3 PR for options).
