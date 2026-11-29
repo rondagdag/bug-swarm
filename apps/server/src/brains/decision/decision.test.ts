@@ -3,7 +3,7 @@ import { OPTION_SET_V1, type Action, type GuardianView } from "@bugswarm/shared"
 import { parseDecision, ParseError } from "./parse.ts";
 import { buildRequest, createDecisionClient, DecisionError, type DecisionClient } from "./client.ts";
 import { Breaker, CallBudget, DailyBudget, shownState } from "./breaker.ts";
-import { lockstepDecisionBrain, realtimeDecisionBrain } from "./brain.ts";
+import { DecisionUnreachable, lockstepDecisionBrain, realtimeDecisionBrain } from "./brain.ts";
 
 const AVAIL: Action[] = ["hunt", "guard", "shockwave", "firewall"];
 
@@ -248,6 +248,15 @@ describe("realtime Decision brain", () => {
     expect(pending).toHaveLength(1);
     expect(budget.left).toBe(0);
   });
+  it("one call in flight per room, even across a quick stop/start (review #2)", () => {
+    const { client, pending } = manualClient();
+    const breaker = new Breaker(), budget = new CallBudget(100), gate = { busy: false };
+    const mk = () => realtimeDecisionBrain({ client, breaker, budgets: [budget], brainTickMs: 500, gate });
+    mk().decide(view());      // round 1's call goes out...
+    mk().decide(view());      // ...round 2 starts before it returns
+    expect(pending).toHaveLength(1);
+    expect(budget.used).toBe(1);
+  });
   it("counts fallback share and latency percentiles", async () => {
     const { brain, pending, advance } = setup();
     brain.decide(view()); pending[0].resolve("hunt"); await flush(); advance(500);
@@ -272,6 +281,16 @@ describe("lockstep Decision brain (bench)", () => {
     expect((await brain.decide(view())).source).toBe("decision");
     expect((await brain.decide(view())).source).toBe("fallback");
     expect(brain.stats).toMatchObject({ calls: 2, failures: 1, fallbackTicks: 1 });
+  });
+  it("stops the bench after 5 failures in a row, across rounds, instead of burning the budget (review #1)", async () => {
+    const down: DecisionClient = { optionSetId: "v1", call: async () => { throw new Error("timeout"); } };
+    const budget = new CallBudget(1000), streak = { n: 0 };
+    const r1 = lockstepDecisionBrain(down, budget, streak);
+    for (let i = 0; i < 3; i++) expect((await r1.decide(view())).source).toBe("fallback");
+    const r2 = lockstepDecisionBrain(down, budget, streak); // next round: the streak carries on
+    await r2.decide(view());
+    await expect(r2.decide(view())).rejects.toBeInstanceOf(DecisionUnreachable);
+    expect(budget.used).toBe(5);
   });
   it("stops calling at the bench cap", async () => {
     const client: DecisionClient = { optionSetId: "v1", call: vi.fn() };

@@ -46,8 +46,11 @@ export interface RealtimeOpts {
   budgets: CallBudget[];
   brainTickMs: number;
   now?: () => number;
-  /** Called when a call settles (logging). */
-  onSettled?: (r: { ok: boolean; ms: number; error?: string }) => void;
+  /**
+   * "One call in flight" for the whole room (AI-9), shared across rounds: a call from a round that was
+   * just stopped may still be out when the next round's brain starts.
+   */
+  gate?: { busy: boolean };
 }
 
 const fallbackOf = (view: GuardianView, fallback: Brain): BrainResult =>
@@ -57,15 +60,15 @@ export function realtimeDecisionBrain(o: RealtimeOpts): RealtimeDecisionBrain {
   const now = o.now ?? Date.now;
   const fallback = rulesBrain();
   const stats = new DecisionStats();
-  let inFlight = false;
+  const gate = o.gate ?? { busy: false };
   let latest: (DecisionAnswer & { ms: number; snapshotAt: number }) | null = null;
 
   function startCall(view: GuardianView) {
-    if (inFlight) return;
+    if (gate.busy) return;
     if (o.budgets.some((b) => b.exhausted)) return;
     if (!o.breaker.allow()) return;
     o.budgets.forEach((b) => b.use());
-    inFlight = true;
+    gate.busy = true;
     stats.calls++;
     const snapshotAt = now();
     o.client.call(view).then(
@@ -73,21 +76,19 @@ export function realtimeDecisionBrain(o: RealtimeOpts): RealtimeDecisionBrain {
         latest = { ...ans, snapshotAt };
         stats.latencies.push(ans.ms);
         o.breaker.success();
-        o.onSettled?.({ ok: true, ms: ans.ms });
       },
       (e: Error) => {
         stats.failures++;
         stats.lastError = e.message;
         o.breaker.failure();
-        o.onSettled?.({ ok: false, ms: now() - snapshotAt, error: e.message });
       },
-    ).finally(() => { inFlight = false; });
+    ).finally(() => { gate.busy = false; });
   }
 
   return {
     name: "decision",
     stats,
-    get inFlight() { return inFlight; },
+    get inFlight() { return gate.busy; },
     decide(view) {
       stats.ticks++;
       startCall(view);
@@ -102,8 +103,17 @@ export function realtimeDecisionBrain(o: RealtimeOpts): RealtimeDecisionBrain {
   };
 }
 
-/** Bench only: waits for each answer. A failure plays Rules for that tick and counts as fallback. */
-export function lockstepDecisionBrain(client: DecisionClient, budget: CallBudget): LockstepDecisionBrain {
+/** Thrown by lockstep when Decision looks down: stop the bench instead of burning BENCH_CALL_CAP on timeouts. */
+export class DecisionUnreachable extends Error {
+  constructor(public lastError: string) { super(`Decision failed ${LOCKSTEP_MAX_STREAK} times in a row (last: ${lastError}); stopping the bench`); this.name = "DecisionUnreachable"; }
+}
+export const LOCKSTEP_MAX_STREAK = 5; // same as the breaker threshold (AI-11)
+
+/**
+ * Bench only: waits for each answer. A failure plays Rules for that tick and counts as fallback.
+ * `streak` is shared across rounds so an outage stops the whole run, not one round at a time.
+ */
+export function lockstepDecisionBrain(client: DecisionClient, budget: CallBudget, streak = { n: 0 }): LockstepDecisionBrain {
   const fallback = rulesBrain();
   const stats = new DecisionStats();
   return {
@@ -117,11 +127,13 @@ export function lockstepDecisionBrain(client: DecisionClient, budget: CallBudget
       stats.calls++;
       try {
         const a = await client.call(view);
+        streak.n = 0;
         stats.latencies.push(a.ms);
         return { scores: a.scores, scoresKind: a.scoresKind, pick: a.pick as Action, threat: a.threat ?? threatFrom(view), source: "decision", latencyMs: Math.round(a.ms) };
       } catch (e) {
         stats.failures++;
         stats.lastError = (e as Error).message;
+        if (++streak.n >= LOCKSTEP_MAX_STREAK) throw new DecisionUnreachable(stats.lastError);
         stats.fallbackTicks++;
         return fallbackOf(view, fallback);
       }

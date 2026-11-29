@@ -152,14 +152,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (!endpoint || !deployment) { console.error("decision needs AZURE_ENDPOINT and DEPLOYMENT_NAME (or --fake)"); process.exit(1); }
     // Lockstep has no tick deadline, but a hung call still needs an end: 10 s.
     const client = createDecisionClient({ endpoint, deployment, apiKey, timeoutMs: 10_000, tokenProvider: useFake ? async () => ({ token: "fake", expiresOnTimestamp: Date.now() + 3600_000 }) : undefined });
-    const budget = new CallBudget(Number(process.env.BENCH_CALL_CAP ?? 60_000));
-    decision = () => lockstepDecisionBrain(client, budget);
+    const budget = new CallBudget(Number(process.env.BENCH_CALL_CAP ?? 60_000)), streak = { n: 0 };
+    decision = () => lockstepDecisionBrain(client, budget, streak);
   }
   console.log(`bench · mix=${mix} · ${seconds}s rounds · ${seeds} paired seeds per cell\n`);
   console.log("brain    N | Guardian wins (95% CI)     | mean kept | zaps/round | ms/round");
   for (const brain of brains) for (const n of ns) {
     if (brain === "decision") {
-      const c = await cellLockstep({ n, mix, seconds }, seeds, decision!);
+      let c: LockstepCell;
+      try { c = await cellLockstep({ n, mix, seconds }, seeds, decision!); }
+      catch (e) {
+        if ((e as Error).name !== "DecisionUnreachable") throw e;
+        console.error(`\n${(e as Error).message}. Check AZURE_ENDPOINT, DEPLOYMENT_NAME and auth.`);
+        closeFake(); process.exit(1);
+      }
       const pct = (v: number) => `${Math.round(v * 100)}%`;
       console.log(`decision${String(n).padStart(3)} | ${String(c.wins).padStart(3)}/${c.rounds} ${pct(c.winRate).padStart(4)} (${pct(c.ciLow)}–${pct(c.ciHigh)})`.padEnd(41) +
         `| ${c.meanKept.toFixed(1).padStart(6)}%  | ${c.zaps.toFixed(0).padStart(6)}     | ${c.ms.toFixed(0)}  · ${c.calls} calls, ${c.failures} failed, ${c.invalid} invalid, p50 ${c.p50Ms} ms, p95 ${c.p95Ms} ms`);

@@ -55,6 +55,8 @@ export class ArenaRoom extends Room {
   private breaker = new Breaker();
   private eventBudget = new CallBudget(config.eventCallCap);
   private decision: RealtimeDecisionBrain | null = null;
+  /** One Decision call in flight per room, across rounds (AI-9). */
+  private decisionGate = { busy: false };
   private ticks = 0;
   private fallbackTicks = 0;
   private log!: TickLog;
@@ -257,7 +259,7 @@ export class ArenaRoom extends Room {
       const client = decisionClient();
       // Not configured: Rules labelled FALLBACK, same as an open breaker.
       this.brain = client
-        ? (this.decision = realtimeDecisionBrain({ client, breaker: this.breaker, budgets: [this.eventBudget, dailyBudget], brainTickMs: config.brainTickMs }))
+        ? (this.decision = realtimeDecisionBrain({ client, breaker: this.breaker, budgets: [this.eventBudget, dailyBudget], brainTickMs: config.brainTickMs, gate: this.decisionGate }))
         : decisionStandIn();
     }
     this.state.brain = name;
@@ -276,6 +278,7 @@ export class ArenaRoom extends Room {
   }
 
   private resetSession() {
+    if (this.world.phase === "playing") this.log.end({ stopped: true, reset: true, round: this.world.round });
     stopRound(this.world);
     this.world.round = 0;
     for (const b of this.world.bugs.values()) { b.score = 0; b.roundScore = 0; }
@@ -318,6 +321,8 @@ export class ArenaRoom extends Room {
       simStepMs: { p50: this.stepMs.pct(50), p95: this.stepMs.pct(95) },
       decision: {
         configured: !!decisionClient(), breaker: this.state.guardian.breaker,
+        // Calls, failures, latency and fallback are for the current (or last) round; budget is for the whole event.
+        scope: "round",
         calls: d?.calls ?? 0, failures: d?.failures ?? 0, p50Ms: d?.pct(50) ?? null, p95Ms: d?.pct(95) ?? null,
         fallbackShare: this.ticks ? this.fallbackTicks / this.ticks : 0,
         budget: { used: this.eventBudget.used, cap: this.eventBudget.cap, dailyLeft: dailyBudget.left },
