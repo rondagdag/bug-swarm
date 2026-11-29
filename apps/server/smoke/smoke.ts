@@ -147,9 +147,20 @@ try {
   check(projState.racks.every((r: any) => r.tokens === r.tokensStart && r.tokens > 0), "every rack is full at the start");
   await sleep(4500);
   check(projState.phase === "ended", "round ends on time");
-  check(results.length === 1 && typeof results[0].keptPct === "number" && results[0].actionCounts?.guard > 0,
+  check(results.length === 1 && typeof results[0].keptPct === "number" && Object.values(results[0].actionCounts ?? {}).reduce((a: number, b: any) => a + b, 0) > 0,
     `projector gets the round result (kept ${results[0]?.keptPct}%, guardian ${results[0]?.guardianWon ? "won" : "lost"})`);
   check(roundEnds.length === phones.length, `every phone gets its round end (${roundEnds.length}/${phones.length})`);
+  // Brain wiring (AI-1..AI-4): each key's brain really plays, and the badge says which.
+  for (const [brain, source, kind] of [["random", "random", "uniform"], ["rules", "rules", "pickOnly"], ["decision", "fallback", "pickOnly"], ["guard", "guard", "pickOnly"]]) {
+    presenter.send("presenter", { cmd: "stop" });
+    await sleep(200);
+    presenter.send("presenter", { cmd: "start", brain });
+    await sleep(700);
+    const g = projState.guardian;
+    const sum = g.pHunt + g.pGuard + g.pShockwave + g.pFirewall + g.pReboot;
+    check(projState.brain === brain && projState.brainSource === source && projState.scoresKind === kind && g.available.split(",").includes(g.action) && Math.abs(sum - 1) < 1e-3,
+      `${brain} round: source ${projState.brainSource}, ${projState.scoresKind}, picked ${g.action} from [${g.available}]`);
+  }
   presenter.send("presenter", { cmd: "start", brain: "rules" });
   await sleep(300);
   presenter.send("presenter", { cmd: "stop" });

@@ -26,14 +26,34 @@ export function zoneOf(x: number, z: number): Zone {
 
 // ---------- balance scaling (BAL-1..4) ----------
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-export interface Balance { tokensPerRack: number; zapRadius: number; shockwaveRadius: number; rebootPerSecond: number }
-export function balanceFor(nBugs: number): Balance {
-  const n = Math.max(5, nBugs);
+/**
+ * Every balance knob in one place (BAL-6). The values below are the output of the balance sweep
+ * (`npm run sweep`); change them only from a new sweep, and only before a published benchmark run.
+ */
+export const TUNING = {
+  tokenBase: 15, tokenPerBug: 1.25, tokenMin: 20, tokenMax: 800,  // BAL-1 tokens per rack
+  zapBase: 2.2, zapMax: 4.0,                                      // BAL-2 zap radius (m), grows with sqrt(n/30)
+  shockBase: 6, shockMax: 10,                                     // BAL-3 shockwave radius (m)
+  rebootPerBugs: 100, rebootMin: 0.25,                            // BAL-4 tokens/s = max(rebootMin, n / rebootPerBugs)
+  carrySpeed: 3.5,                                                // G-5 m/s while carrying
+  channelSeconds: 1.0,                                            // G-7 pickup time
+};
+export type Tuning = typeof TUNING;
+
+export interface Balance {
+  tokensPerRack: number; zapRadius: number; shockwaveRadius: number; rebootPerSecond: number;
+  carrySpeed: number; channelSeconds: number;
+}
+/** Fixed at round start from the crowd size; the sim reads only this during a round. */
+export function balanceFor(nBugs: number, t: Tuning = TUNING): Balance {
+  const n = Math.max(5, nBugs), grow = Math.sqrt(n / 30);
   return {
-    tokensPerRack: clamp(Math.round(8 + 0.6 * n), 20, 200),            // (tune)
-    zapRadius: clamp(1.8 * Math.sqrt(n / 30), 1.8, 4.0),               // (tune)
-    shockwaveRadius: clamp(6 * Math.sqrt(n / 30), 6, 10),              // (tune)
-    rebootPerSecond: Math.max(1, Math.round(n / 25)),                  // (tune)
+    tokensPerRack: clamp(Math.round(t.tokenBase + t.tokenPerBug * n), t.tokenMin, t.tokenMax),
+    zapRadius: clamp(t.zapBase * grow, t.zapBase, t.zapMax),
+    shockwaveRadius: clamp(t.shockBase * grow, t.shockBase, t.shockMax),
+    rebootPerSecond: Math.max(t.rebootMin, n / t.rebootPerBugs),
+    carrySpeed: t.carrySpeed,
+    channelSeconds: t.channelSeconds,
   };
 }
 
@@ -42,12 +62,10 @@ export const ROUND_SECONDS = 90;
 export const GUARDIAN_WIN_KEEP_PCT = 60;
 export const RESPAWN_SECONDS = 3;
 export const BUG_SPEED = 6;
-export const BUG_CARRY_SPEED = 4;            // (tune)
 export const BUG_DASH_SPEED = 12;
 export const DASH_SECONDS = 0.4;
 export const DASH_COOLDOWN_SECONDS = 3;
 export const PICKUP_RANGE = 1.5;
-export const PICKUP_CHANNEL_SECONDS = 0.75;  // (tune)
 export const DELIVERY_RANGE = 1.5;
 export const GUARDIAN_SPEED = 7;
 export const GUARDIAN_START = { x: 0, z: 4 } as const;
@@ -79,7 +97,8 @@ export type Threat = (typeof THREATS)[number];
 
 export type ActionScores = Record<Action, number>;
 export type ScoresKind = "probs" | "pickOnly" | "uniform";
-export type BrainName = "random" | "rules" | "decision";
+/** "guard" is a baseline that always guards: bench and tests only, no presenter key. */
+export type BrainName = "random" | "rules" | "decision" | "guard";
 export type BrainSource = BrainName | "fallback";
 export type BreakerState = "closed" | "open" | "half-open" | "budget" | "forced";
 
@@ -107,6 +126,8 @@ export interface GuardianView {
   }[];
   carriers: { count: number; nearest_to_exit_m: number | null; nearest_to_guardian_m: number | null };
   bugs_by_zone: Record<Zone, number>;
+  /** The rack a firewall would lock right now: the sim's own choice (G-14), so brains can't disagree with it. */
+  firewall_target: string;
   available_actions: Action[];
 }
 

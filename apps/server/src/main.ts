@@ -10,9 +10,11 @@ import express from "express";
 import { defineServer, defineRoom } from "colyseus";
 import { ArenaRoom, roomCodes } from "./rooms/ArenaRoom.ts";
 import { config, checkConfig } from "./config.ts";
+import { TUNING } from "@bugswarm/shared";
 import { FailureLimiter, ipKey } from "./security.ts";
 
 checkConfig();
+Object.freeze(TUNING); // only the offline sweep may change balance knobs, never a running server
 const here = dirname(fileURLToPath(import.meta.url));
 const projectorDist = resolve(here, "../../projector/dist");
 const phoneDist = resolve(here, "../../phone/dist");

@@ -3,9 +3,9 @@ import { runRound } from "./run.ts";
 
 describe("bench (BENCH-1, BENCH-2)", () => {
   it("is deterministic per seed and differs across seeds", () => {
-    const a = runRound({ n: 30, seed: 7, mix: "mixed", seconds: 20 });
-    const b = runRound({ n: 30, seed: 7, mix: "mixed", seconds: 20 });
-    const c = runRound({ n: 30, seed: 8, mix: "mixed", seconds: 20 });
+    const a = runRound({ n: 30, seed: 7, mix: "mixed", seconds: 20, brain: "random" });
+    const b = runRound({ n: 30, seed: 7, mix: "mixed", seconds: 20, brain: "random" });
+    const c = runRound({ n: 30, seed: 8, mix: "mixed", seconds: 20, brain: "random" });
     expect(a).toEqual(b);
     expect(a).not.toEqual(c);
   });

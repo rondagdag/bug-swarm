@@ -21,6 +21,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "smoke": "npm run smoke --workspace @bugswarm/server",
-    "bench": "npm run start --workspace @bugswarm/bench --"
+    "bench": "npm run start --workspace @bugswarm/bench --",
+    "sweep": "npm run sweep --workspace @bugswarm/bench --"
   }
 }

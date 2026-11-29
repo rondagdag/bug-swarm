@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXIT, RACKS, balanceFor } from "@bugswarm/shared";
+import { EXIT, RACKS, TUNING, balanceFor } from "@bugswarm/shared";
 import {
   addBug, availableActions, createWorld, removeBug, setGuardianAction, setInput, startRound, step, summarize, type World,
 } from "./world.ts";
@@ -45,13 +45,13 @@ describe("movement (G-5, G-6, G-10)", () => {
     step(w, 500);
     expect(b.x).toBeCloseTo(5.4);
   });
-  it("carriers move at 4 m/s and cannot dash", () => {
+  it("carriers move at the carry speed and cannot dash", () => {
     const w = quietRound(1);
     const b = place(w, "b0", 0, 0);
     b.carrying = true;
     setInput(w, "b0", 0, 1, true);
     step(w, 500);
-    expect(b.z).toBeCloseTo(2);
+    expect(b.z).toBeCloseTo(TUNING.carrySpeed * 0.5);
     expect(b.dashReadyAt).toBe(0);
   });
 });
@@ -62,26 +62,28 @@ describe("rounds and balance (G-16..G-19, BAL-1..4)", () => {
     for (let i = 0; i < 100; i++) addBug(w, `b${i}`);
     startRound(w);
     expect(w.balance).toEqual(balanceFor(100));
-    expect(rack(w, 0).tokens).toBe(68);
-    expect(w.tokensTotal).toBe(204);
+    const perRack = Math.round(TUNING.tokenBase + TUNING.tokenPerBug * 100);
+    expect(rack(w, 0).tokens).toBe(perRack);
+    expect(w.tokensTotal).toBe(perRack * 3);
     expect(w.phase).toBe("playing");
   });
-  it("keeps the floor of 20 tokens per rack for tiny rooms", () => {
+  it("keeps the floor of tokens per rack for tiny rooms", () => {
     const w = createWorld();
     addBug(w, "solo");
     startRound(w);
-    expect(rack(w, 0).tokens).toBe(20);
+    // n is floored at 5 bugs, then the rack count is floored at tokenMin
+    expect(rack(w, 0).tokens).toBe(Math.max(TUNING.tokenMin, Math.round(TUNING.tokenBase + TUNING.tokenPerBug * 5)));
   });
   it("ends on time and judges the 60% line", () => {
     const w = quietRound(10);
-    w.tokensStolen = Math.floor(w.tokensTotal * 0.4); // keeps 60%
+    w.tokensTotal = 60; w.tokensStolen = 24; // keeps exactly 60%
     let result = null;
     for (let i = 0; i < 90 * 20 && !result; i++) result = step(w, 50);
     expect(result).not.toBeNull();
     expect(w.phase).toBe("ended");
     expect(result!.keptPct).toBe(60);
     expect(result!.guardianWon).toBe(true);
-    w.tokensStolen = 25; // 35 of 60 kept = 58.3%
+    w.tokensStolen = 25;                      // 35 of 60 kept = 58.3%
     expect(summarize(w).guardianWon).toBe(false);
   });
   it("lets bugs join mid-round only after the respawn delay (G-21)", () => {
@@ -96,13 +98,14 @@ describe("rounds and balance (G-16..G-19, BAL-1..4)", () => {
 });
 
 describe("pickup, carry, delivery (G-7, G-8)", () => {
-  it("takes a token only after standing at the rack for 0.75 s", () => {
+  it("takes a token only after standing at the rack for the channel time", () => {
     const w = quietRound(1);
     const b = place(w, "b0", R1.x, R1.z - 1);
     const before = rack(w, 0).tokens;
-    for (let i = 0; i < 14; i++) step(w, 50); // 700 ms
+    const steps = Math.round((w.balance.channelSeconds * 1000) / 50);
+    for (let i = 0; i < steps - 1; i++) step(w, 50);
     expect(b.carrying).toBe(false);
-    step(w, 50);                               // 750 ms
+    step(w, 50);
     expect(b.carrying).toBe(true);
     expect(rack(w, 0).tokens).toBe(before - 1);
   });
@@ -191,7 +194,8 @@ describe("Guardian actions (G-11..G-15, §4.4)", () => {
     w.tokensStolen = 3; rack(w, 2).tokens -= 3;
     expect(availableActions(w)).toContain("reboot");
     setGuardianAction(w, "reboot");
-    step(w, 1000);
+    const secsPerToken = 1 / w.balance.rebootPerSecond;
+    step(w, secsPerToken * 1000 + 1);
     expect(w.tokensStolen).toBe(2);
     expect(rack(w, 2).tokens).toBe(rack(w, 2).tokensStart - 2);
     place(w, "b0", 2, 0);
