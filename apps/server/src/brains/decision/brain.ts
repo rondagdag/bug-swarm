@@ -93,7 +93,7 @@ export function realtimeDecisionBrain(o: RealtimeOpts): RealtimeDecisionBrain {
       stats.ticks++;
       startCall(view);
       const t = now();
-      const usable = latest && shownState(o.breaker, o.budgets) !== "forced"
+      const usable = latest && shownState(o.breaker, o.budgets) === "closed"
         && t - latest.snapshotAt <= 2 * o.brainTickMs
         && view.available_actions.includes(latest.pick);
       if (!usable) { stats.fallbackTicks++; return fallbackOf(view, fallback); }

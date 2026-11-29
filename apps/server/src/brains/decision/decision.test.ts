@@ -262,6 +262,20 @@ describe("realtime Decision brain", () => {
     expect(brain.decide(view()).source).toBe("fallback");
     expect(pending).toHaveLength(1); // no new call while forced
   });
+  it("falls back when the breaker opens or the budget is spent, even with a fresh answer", async () => {
+    const { brain, pending, breaker, budget, advance } = setup();
+    brain.decide(view());
+    pending[0].resolve("hunt"); await flush();
+
+    for (let i = 0; i < breaker.threshold; i++) breaker.failure();
+    advance(500);
+    expect(brain.decide(view()).source).toBe("fallback");
+
+    breaker.success();
+    budget.used = budget.cap;
+    advance(500);
+    expect(brain.decide(view()).source).toBe("fallback");
+  });
   it("five failures open the breaker; no calls while open", async () => {
     const { brain, pending, breaker, advance } = setup();
     for (let i = 0; i < 5; i++) { brain.decide(view()); pending[i].reject(new Error("HTTP 500")); await flush(); advance(500); }
