@@ -11,6 +11,7 @@
     "smoke": "tsx smoke/smoke.ts"
   },
   "dependencies": {
+    "@azure/identity": "^4.14.1",
     "@bugswarm/shared": "0.1.0",
     "@colyseus/schema": "^5.0.52",
     "colyseus": "^0.18.12",

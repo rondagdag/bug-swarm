@@ -14,6 +14,18 @@ export const config = {
   brainTickMs: num(process.env.BRAIN_TICK_MS, 500),
   /** Express "trust proxy" hop count, so req.ip is the phone's address behind a load balancer. 0 = direct. */
   trustProxy: num(process.env.TRUST_PROXY, 0),
+
+  // ---------- Microsoft Decision (AI-6..AI-13) ----------
+  /** Resource endpoint, no path. Decision is "configured" when this and the deployment are set. */
+  azureEndpoint: (process.env.AZURE_ENDPOINT ?? "").trim(),
+  deployment: (process.env.DEPLOYMENT_NAME ?? "").trim(),
+  /** Optional. Empty = Entra ID (managed identity in Azure, az login locally). */
+  azureApiKey: process.env.AZURE_API_KEY ?? "",
+  askThreat: process.env.DECISION_ASK_THREAT === "true",
+  eventCallCap: num(process.env.EVENT_CALL_CAP, 5000),
+  dailyCallCap: num(process.env.DAILY_CALL_CAP, 20000),
+  /** Where tick logs go (TEL-1/2). Empty = no logs. */
+  logDir: process.env.LOG_DIR ?? "logs",
 };
 
 /** Warns in dev; refuses to start in production without real secrets. */
@@ -23,5 +35,7 @@ export function checkConfig(log: (m: string) => void = console.warn, production 
     problems.push("ADMIN_KEY is not set (or still 'change-me'). Set a real presenter key before any public room.");
   if (!config.joinSecret) problems.push("JOIN_SECRET is not set. Join links will be rejected until it is.");
   if (production && problems.length) throw new Error(problems.join(" "));
+  if (!config.azureEndpoint || !config.deployment)
+    log("Decision is not configured (AZURE_ENDPOINT / DEPLOYMENT_NAME). Key 3 will play Rules and show FALLBACK.");
   problems.forEach((m) => log(m));
 }

@@ -100,7 +100,8 @@ export type ScoresKind = "probs" | "pickOnly" | "uniform";
 /** "guard" is a baseline that always guards: bench and tests only, no presenter key. */
 export type BrainName = "random" | "rules" | "decision" | "guard";
 export type BrainSource = BrainName | "fallback";
-export type BreakerState = "closed" | "open" | "half-open" | "budget" | "forced";
+/** "off" = Decision isn't configured on this server. */
+export type BreakerState = "closed" | "open" | "half-open" | "budget" | "forced" | "off";
 
 /** Brain input (AI-15). */
 export interface GuardianView {

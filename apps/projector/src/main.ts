@@ -94,10 +94,16 @@ async function main() {
   const state: any = room.state;
   // Opt-in hook for end-to-end tests: exposes only state this page already renders.
   if (new URLSearchParams(location.search).has("debug")) (window as any).__bs = { state, sessionId: room.sessionId, presenter: (m: unknown) => room.send("presenter", m) };
+  const FALLBACK_WHY: Record<string, string> = { forced: "offline", budget: "budget", open: "breaker open", "half-open": "retrying", off: "not set up", closed: "waiting" };
+  const BREAKER_LABEL: Record<string, string> = { closed: "online", open: "breaker OPEN (10 s)", "half-open": "trying again", budget: "out of BUDGET (press B)", forced: "forced OFFLINE" };
   const hud = () => {
     $("players").textContent = `${state.nBugs ?? 0} bug${state.nBugs === 1 ? "" : "s"}`;
     $("phase").textContent = String(state.phase ?? "lobby").toUpperCase();
     $("pLock").textContent = state.locked ? "ON" : "off";
+    const br = String(state.guardian?.breaker ?? "");
+    $("pDecision").textContent = br === "off" ? "not configured (key 3 plays Rules as FALLBACK)" : BREAKER_LABEL[br] ?? br;
+    $("pOffline").textContent = br === "forced" ? "ON" : "off";
+    $("pBudget").textContent = `${state.budgetUsed ?? 0} / ${state.budgetCap ?? 0}`;
     $("pOpen").textContent = state.openJoin ? "ON" : "off";
     $("codeWrap").style.display = state.openJoin ? "block" : "none";
     $("phase").className = "badge" + (state.locked ? " warn" : "");
@@ -108,10 +114,15 @@ async function main() {
       $("timer").textContent = String(state.timeLeft ?? 0);
       const kept = state.tokensTotal ? Math.round(((state.tokensTotal - state.tokensStolen) / state.tokensTotal) * 100) : 100;
       $("kept").textContent = `${kept}%`;
-      // Badge = the brain that actually played the last move; amber when Decision fell back (PJ-3).
+      // Badge = the brain that actually played the last move; amber when Decision fell back (PJ-3),
+      // with the reason, so the audience knows the AI didn't just get dumb.
       const chosen = String(state.brain).toUpperCase(), src = String(state.brainSource || state.brain || "").toUpperCase();
-      $("brain").textContent = src === chosen ? chosen : `${chosen} → ${src}`;
-      $("brain").className = "badge" + (src === "FALLBACK" || src === "BUDGET" ? " fallback" : "");
+      const ms = state.guardian?.decisionMs ?? 0;
+      const why = FALLBACK_WHY[String(state.guardian?.breaker ?? "")] ?? "";
+      $("brain").textContent = src === chosen
+        ? (src === "DECISION" && ms ? `${chosen} · ${ms} ms` : chosen)
+        : `${chosen} → ${src}${src === "FALLBACK" && why ? ` (${why})` : ""}`;
+      $("brain").className = "badge" + (src === "FALLBACK" ? " fallback" : "");
       $("threat").textContent = String(state.guardian?.threat ?? "low").toUpperCase();
     }
     if (state.phase === "playing") $("result").style.display = "none";
@@ -196,6 +207,8 @@ async function main() {
       if (k === "escape" || k === "enter") $("result").style.display = "none";
       if (k === "l") room.send("presenter", { cmd: "lock" });
       if (k === "j") room.send("presenter", { cmd: "openJoin" });
+      if (k === "o") room.send("presenter", { cmd: "forceOffline" });  // AI-13: demo the fallback
+      if (k === "b") room.send("presenter", { cmd: "raiseBudget" });   // AI-12: +1,000 calls
       if (k === "p") $("presenter").style.display = $("presenter").style.display === "none" ? "block" : "none";
       if (k === "q") { showJoin = !showJoin; $("join").style.display = showJoin ? "block" : "none"; }
     });

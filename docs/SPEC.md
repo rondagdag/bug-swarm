@@ -220,6 +220,7 @@ interface BrainResult {
   - `BENCH_CALL_CAP` for the benchmark only.
   - Over a cap, the breaker stays open and the HUD says "budget".
 - **AI-13** Presenter "force offline" opens the breaker until toggled off (to demo the fallback on stage).
+  - The HUD badge names the reason for any fallback: `offline`, `budget`, `breaker open`, `retrying`, `waiting` (no fresh answer yet) or `not set up` (breaker state `off`: no Decision settings on this server; key 3 plays Rules).
 - **AI-14** Every brain tick is logged (§11): snapshot, available actions, scores, pick, source, latency, breaker state.
 
 ### 5.5 GuardianView (brain input)
@@ -399,7 +400,7 @@ Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_S
 | ID | Requirement |
 |---|---|
 | NFR-1 | 300 bugs: server sim step p95 < 10 ms, patch encode + broadcast p95 < 15 ms |
-| NFR-2 | `/metrics` (JSON): clients, sim step p50/p95, encode time, egress bytes/s, Decision calls/failures/p50/p95, breaker state, budget used |
+| NFR-2 | `/metrics` (JSON, `Authorization: Bearer <ADMIN_KEY>`): clients, sim step p50/p95, encode time, egress bytes/s, Decision calls/failures/p50/p95, breaker state, budget used. Encode time and egress are measured in the Phase 5 load test. |
 | NFR-3 | Per phone: < 3 KB/s down, < 1 KB/s up on average |
 | NFR-4 | No secrets in client bundles or git history: CI secret scan (gitleaks) + grep of `dist/` |
 | NFR-5 | Public hosted rooms: rate-limit **room creation** (not joins); solo rooms only; Decision calls in public rooms share a global daily cap |

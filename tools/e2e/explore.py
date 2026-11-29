@@ -16,7 +16,8 @@ async def state(proj):
       const bugs = {}; s.bugs.forEach((b, id) => bugs[id] = {name:b.name, x:b.xd/10, z:b.zd/10, alive:b.alive, carrying:b.carrying, ch:b.channelPct, score:b.score});
       return { phase:s.phase, round:s.round, timeLeft:s.timeLeft, total:s.tokensTotal, stolen:s.tokensStolen,
                racks: s.racks.map(r => ({id:r.id, x:r.xd/10, z:r.zd/10, tokens:r.tokens, start:r.tokensStart, fw:r.firewalledUntil})),
-               g: {x:s.guardian.xd/10, z:s.guardian.zd/10, action:s.guardian.action, threat:s.guardian.threat}, simNow:s.simNow, bugs };
+               g: {x:s.guardian.xd/10, z:s.guardian.zd/10, action:s.guardian.action, threat:s.guardian.threat, breaker:s.guardian.breaker, ms:s.guardian.decisionMs},
+               source:s.brainSource, kind:s.scoresKind, budgetUsed:s.budgetUsed, budgetCap:s.budgetCap, simNow:s.simNow, bugs };
     }""")
 
 class Stick:
@@ -207,10 +208,37 @@ async def main():
         note(len(moves) >= 1 and s["g"]["action"] in ("hunt", "guard", "shockwave", "firewall", "reboot"), f"Rules Guardian moves seen in 8 s: {sorted(moves)}")
         await proj.screenshot(path=SHOT+"p3-rules.png")
         await proj.keyboard.press("s"); await asyncio.sleep(0.4)
-        await proj.keyboard.press("3"); await asyncio.sleep(0.8)
+        await proj.keyboard.press("3"); await asyncio.sleep(1.2)
+        s = await state(proj)
         badge = await proj.text_content("#brain"); cls = await proj.get_attribute("#brain", "class")
-        note("FALLBACK" in badge and "fallback" in (cls or ""), f"Decision round without Azure: badge '{badge}' (amber={'fallback' in (cls or '')})")
-        await proj.screenshot(path=SHOT+"p3-fallback.png")
+        if s["g"]["breaker"] == "off":
+            # Server without Decision settings: Rules plays, labelled FALLBACK with the reason.
+            note("FALLBACK" in badge and "not set up" in badge and "fallback" in (cls or ""), f"Decision round without Azure: badge '{badge}'")
+            await proj.screenshot(path=SHOT+"p3-fallback.png")
+        else:
+            # Phase 4: live Decision (the local fake in e2e runs).
+            kind = await proj.text_content("#scoresKind")
+            note(s["source"] == "decision" and badge.startswith("DECISION ·") and badge.strip().endswith("ms") and "fallback" not in (cls or "") and kind == "model probabilities",
+                 f"Decision plays live: badge '{badge}', bars '{kind}'")
+            panel = await proj.text_content("#pDecision")
+            note(panel == "online", f"presenter panel: Decision '{panel}', budget '{await proj.text_content('#pBudget')}'")
+            await proj.screenshot(path=SHOT+"p4-decision.png")
+            await proj.keyboard.press("o")
+            flipped = False
+            for _ in range(14):   # one 500 ms tick, plus sync slack
+                await asyncio.sleep(0.05)
+                if "FALLBACK" in (await proj.text_content("#brain")): flipped = True; break
+            badge = await proj.text_content("#brain"); cls = await proj.get_attribute("#brain", "class")
+            note(flipped and "(offline)" in badge and "fallback" in (cls or "") and await proj.text_content("#pOffline") == "ON",
+                 f"O forces offline: badge '{badge}' (amber), panel '{await proj.text_content('#pDecision')}'")
+            await proj.screenshot(path=SHOT+"p4-offline.png")
+            await proj.keyboard.press("o"); await asyncio.sleep(1.2)
+            badge = await proj.text_content("#brain")
+            note(badge.startswith("DECISION ·"), f"O again: Decision is back ('{badge}')")
+            cap = (await state(proj))["budgetCap"]
+            await proj.keyboard.press("b"); await asyncio.sleep(0.5)
+            s = await state(proj)
+            note(s["budgetCap"] == cap + 1000 and str(s["budgetCap"]) in await proj.text_content("#pBudget"), f"B raises the budget: {cap} → {s['budgetCap']} ('{await proj.text_content('#pBudget')}')")
         await proj.keyboard.press("s")
         await asyncio.sleep(0.5)
         s = await state(proj)

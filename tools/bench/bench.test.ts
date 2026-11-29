@@ -33,3 +33,31 @@ describe("bench (BENCH-1, BENCH-2)", () => {
     expect(r.tokensTotal - r.tokensKept).toBeGreaterThan(0);
   });
 });
+
+describe("lockstep Decision (BENCH-4)", async () => {
+  const { runRoundLockstep, cellLockstep } = await import("./run.ts");
+  const { lockstepDecisionBrain } = await import("../../apps/server/src/brains/decision/brain.ts");
+  const { CallBudget } = await import("../../apps/server/src/brains/decision/breaker.ts");
+  const { rulesPick } = await import("../../apps/server/src/brains/brain.ts");
+  type Client = import("../../apps/server/src/brains/decision/client.ts").DecisionClient;
+  const zero = { hunt: 0, guard: 0, shockwave: 0, firewall: 0, reboot: 0 };
+  // A "Decision" that answers exactly like Rules, after a real (async) wait.
+  const rulesLike: Client = { optionSetId: "test", call: async (v) => { await Promise.resolve(); const pick = rulesPick(v).pick; return { pick, scores: { ...zero, [pick]: 1 }, scoresKind: "pickOnly", ms: 1 }; } };
+
+  it("waits for every answer: a Rules-like Decision reproduces the Rules round exactly (paired seeds)", async () => {
+    const o = { n: 40, seed: 77, mix: "mixed" as const, seconds: 20 };
+    const lock = await runRoundLockstep(o, lockstepDecisionBrain(rulesLike, new CallBudget(10_000)));
+    expect(lock).toEqual(runRound({ ...o, brain: "rules" }));
+  });
+
+  it("counts calls and excludes rounds that fell back on more than 5% of ticks", async () => {
+    let n = 0;
+    const flaky: Client = { optionSetId: "test", call: async (v) => { if (++n % 5 === 0) throw new Error("timeout"); return rulesLike.call(v); } };
+    const budget = new CallBudget(10_000);
+    const c = await cellLockstep({ n: 20, mix: "mixed", seconds: 10 }, 3, () => lockstepDecisionBrain(flaky, budget));
+    expect(c.invalid).toBe(3); // 20% fallback in every round
+    expect(c.rounds).toBe(0);
+    expect(c.calls).toBe(budget.used);
+    expect(c.failures).toBeGreaterThan(0);
+  });
+});

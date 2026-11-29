@@ -43,10 +43,11 @@ export const Guardian = schema({
   firewallReadyAt: t.number().default(0),
   lastShockwaveAt: t.number().default(0),
   shockwaveRadius: t.float32().default(6),  // fixed at round start (BAL-3); drawn as the blast ring
-  breaker: t.string().default(""),       // closed | open | half-open | budget | forced
-  available: t.string().default(""),
+  breaker: t.string().default(""),       // closed | open | half-open | budget | forced | off
+  available: t.string().default(""),     // comma-separated actions the brain could pick this tick (blocked ones show "n/a")
   /** The brain's last pick. `action` can differ when the sim overrides it (e.g. reboot interrupted → guard). */
-  pick: t.string().default("guard"),     // comma-separated actions the brain could pick this tick (blocked ones show "n/a")
+  pick: t.string().default("guard"),
+  decisionMs: t.uint16().default(0),     // latency of the answer in use (0 = none)
 }, "Guardian");
 export type Guardian = SchemaType<typeof Guardian>;
 
@@ -63,6 +64,8 @@ export const ArenaState = schema({
   nBugs: t.uint16().default(0),
   locked: t.boolean().default(false),
   openJoin: t.boolean().default(false),
+  budgetUsed: t.uint32().default(0),     // Decision calls this event (AI-12)
+  budgetCap: t.uint32().default(0),
   // World state: tagged .view(), so only clients whose StateView includes the
   // ArenaState (projector, spectators) receive it. Phones get none of it (NET-6).
   bugs: t.map(Bug).view(),
