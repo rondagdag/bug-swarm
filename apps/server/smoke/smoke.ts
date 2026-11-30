@@ -22,6 +22,7 @@ const BOTS = Number(process.env.BOTS ?? 30);
 const KEY = "smoke-key", SECRET = "smoke-secret";
 const url = `http://localhost:${PORT}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (ok: () => boolean, ms: number) => { for (let t = 0; t < ms && !ok(); t += 50) await sleep(50); return ok(); };
 let failures = 0;
 const check = (ok: boolean, label: string) => { console.log(`${ok ? "PASS" : "FAIL"}  ${label}`); if (!ok) failures++; };
 
@@ -30,7 +31,7 @@ const fake = await startFakeDecision(FAKE_PORT, { latencyMs: 100, apiKey: FAKE_K
 const logDir = mkdtempSync(join(tmpdir(), "bugswarm-logs-"));
 const server = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
   env: {
-    ...process.env, PORT: String(PORT), ADMIN_KEY: KEY, JOIN_SECRET: SECRET, PHONE_URL: "http://phones.test", ROUND_SECONDS: "4",
+    ...process.env, PORT: String(PORT), ADMIN_KEY: KEY, JOIN_SECRET: SECRET, PHONE_URL: "http://phones.test", ROUND_SECONDS: "6",
     BOT_TARGET: "0", // most checks count real phones; section 8 turns bots on
     AZURE_ENDPOINT: `http://localhost:${FAKE_PORT}`, DEPLOYMENT_NAME: "fake", AZURE_API_KEY: FAKE_KEY, LOG_DIR: logDir,
   },
@@ -158,7 +159,7 @@ try {
   await sleep(400);
   check(projState.phase === "playing" && projState.tokensTotal > 0, `round starts with ${projState.tokensTotal} tokens for ${projState.nBugs} bugs`);
   check(projState.racks.every((r: any) => r.tokens === r.tokensStart && r.tokens > 0), "every rack is full at the start");
-  await sleep(4500);
+  await until(() => projState.phase === "ended", 8000);
   check(projState.phase === "ended", "round ends on time");
   check(results.length === 1 && typeof results[0].keptPct === "number" && Object.values(results[0].actionCounts ?? {}).reduce((a: number, b: any) => a + b, 0) > 0,
     `projector gets the round result (kept ${results[0]?.keptPct}%, guardian ${results[0]?.guardianWon ? "won" : "lost"})`);
@@ -181,7 +182,6 @@ try {
   check(projState.phase === "lobby" && results.length === 1, "stop returns to the lobby without a result");
 
   // 7. Decision (Phase 4), against the local fake. Order matters: the breaker test goes last (it stays open 10 s).
-  const until = async (ok: () => boolean, ms: number) => { for (let t = 0; t < ms && !ok(); t += 50) await sleep(50); return ok(); };
   presenter.send("presenter", { cmd: "start", brain: "decision" });
   const live = await until(() => projState.brainSource === "decision", 1500);
   check(live && projState.scoresKind === "probs" && projState.guardian.decisionMs > 0 && projState.guardian.breaker === "closed",
@@ -206,9 +206,10 @@ try {
   presenter.send("presenter", { cmd: "stop" });
   await sleep(200);
   presenter.send("presenter", { cmd: "start", brain: "decision" });
-  await until(() => results.length === 2, 6000);
+  await until(() => results.length === 2, 9000);
   const dr = results[1];
-  // The first tick always falls back (its call is still out), so a 4 s round can't meet the 5% rule; a 90 s round does.
+  // The first tick always falls back (its call is still out), so a short round can't meet the 5% rule; a 90 s round does.
+  // 6 s rounds (12 ticks) keep that one tick at ~8%, well under 20%; 4 s rounds flaked at 2 of 9 (22%).
   check(dr?.brain === "decision" && dr.decisionCalls > 0 && typeof dr.decisionP50Ms === "number" && dr.fallbackShare <= 0.2 && dr.decisionFailures === 0,
     `Decision round result: ${dr?.decisionCalls} calls, p50 ${dr?.decisionP50Ms} ms, fallback ${Math.round((dr?.fallbackShare ?? 1) * 100)}%, valid ${dr?.valid}`);
 
@@ -268,7 +269,7 @@ try {
     `phones get danger sense and their goal count: ${st0?.gAction} at ${st0?.gDist} m (danger inside ${st0?.dangerM} m), ${st0?.roundTokens} tokens`);
   const moved = botBugs().filter((b: any) => at.has(b) && at.get(b) !== `${b.xd},${b.zd}`).length;
   check(moved >= 5, `bots play during the round (${moved} of ${at.size} moved in 0.9 s)`);
-  await until(() => results.length > before, 5000);
+  await until(() => results.length > before, 8000);
   const br = results[results.length - 1];
   check(br?.bots === 10 && br.n === humans + 10 && br.topThieves.every((t: any) => t.name !== "bot" && typeof t.stars === "number"),
     `round result: ${br?.n} bugs incl. ${br?.bots} bots, top thieves humans only (${br?.topThieves.map((t: any) => t.name).join(", ") || "none"})`);

@@ -17,6 +17,8 @@ export const policiesByRank = (ids: Iterable<string>) => new Map<string, Policy>
 /** Per-human tracking for close calls. */
 export interface NearState { near: boolean; lastAt: number }
 export const CLOSE_CALL_COOLDOWN_MS = 3000;
+/** At most this many close calls per player per round, so kiting a guarding Guardian can't take over (SOLO-6). */
+export const CLOSE_CALL_CAP = 5;
 
 /**
  * A close call (SOLO-6): you came within 1 m of the Guardian's zap range and got back out past 2 m, alive.
@@ -46,13 +48,20 @@ export type CloseCallKind = "zap" | "shockwave";
  */
 export class CloseCalls {
   private states = new Map<string, NearState>();
+  private counts = new Map<string, number>(); // close calls this round
   private seenBlastAt = -1;
 
   add(id: string) { this.states.set(id, { near: false, lastAt: -Infinity }); }
-  remove(id: string) { this.states.delete(id); }
+  remove(id: string) { this.states.delete(id); this.counts.delete(id); }
+  private award(id: string) {
+    const n = this.counts.get(id) ?? 0;
+    if (n >= CLOSE_CALL_CAP) return false;
+    this.counts.set(id, n + 1);
+    return true;
+  }
 
   /** A new round respawns everyone far from the Guardian: forget who was near it, or that reads as an escape. */
-  newRound() { for (const s of this.states.values()) s.near = false; this.seenBlastAt = -1; }
+  newRound() { for (const s of this.states.values()) s.near = false; this.seenBlastAt = -1; this.counts.clear(); }
 
   /** Every sim step while playing: who just escaped zap range. */
   escapes(w: World): string[] {
@@ -60,7 +69,7 @@ export class CloseCalls {
     for (const [id, s] of this.states) {
       const b = w.bugs.get(id);
       if (!b) continue;
-      if (closeCallStep(s, { alive: b.alive, dist: Math.hypot(b.x - g.x, b.z - g.z), zapRadius: w.balance.zapRadius, now: w.now })) out.push(id);
+      if (closeCallStep(s, { alive: b.alive, dist: Math.hypot(b.x - g.x, b.z - g.z), zapRadius: w.balance.zapRadius, now: w.now }) && this.award(id)) out.push(id);
     }
     return out;
   }
@@ -79,6 +88,7 @@ export class CloseCalls {
       if (!b || w.now - s.lastAt < CLOSE_CALL_COOLDOWN_MS) continue;
       if (!dodgedShockwave({ alive: b.alive, dist: Math.hypot(b.x - g.x, b.z - g.z), radius: w.balance.shockwaveRadius })) continue;
       s.lastAt = w.now;
+      if (!this.award(id)) continue;
       out.push(id);
     }
     return out;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STAR_GOALS, starsFor } from "@bugswarm/shared";
-import { CloseCalls, botsWanted, closeCallStep, dodgedShockwave, policiesByRank, type NearState } from "./solo.ts";
+import { CLOSE_CALL_CAP, CloseCalls, botsWanted, closeCallStep, dodgedShockwave, policiesByRank, type NearState } from "./solo.ts";
 import { evasive, greedy, wander } from "../sim/bots.ts";
 import { addBug, createWorld, setGuardianAction, startRound, step, stopRound, type World } from "../sim/world.ts";
 
@@ -92,6 +92,17 @@ describe("close calls in a live world (SOLO-6)", () => {
     w.bugs.get("h")!.dx = -1; w.bugs.get("h")!.dashUntil = w.now + 1000;
     step(w, 50);                          // a step later it is inside the window: still no dodge
     expect(cc.dodges(w)).toEqual([]);
+  });
+
+  it("caps close calls at 5 per player per round, and a new round resets the cap", () => {
+    const { w, cc } = round();
+    const z = w.balance.zapRadius;
+    const kite = () => { w.now += 3100; put(w, z + 0.5, 0); cc.escapes(w); put(w, z + 2.5, 0); return cc.escapes(w); };
+    const got = Array.from({ length: CLOSE_CALL_CAP + 3 }, kite).filter((r) => r.length).length;
+    expect(got).toBe(CLOSE_CALL_CAP);
+    expect(kite()).toEqual([]);
+    cc.newRound();
+    expect(kite()).toEqual(["h"]);
   });
 
   it("a dodge right after an escape waits out the 3 s cooldown", () => {

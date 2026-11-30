@@ -150,7 +150,7 @@ With 1–2 players, every Rules threshold except hunt is out of reach (shockwave
 - **SOLO-3** Bots run the bench's `mixed` policies (§10.2) from the sim core, so "Rules wins ~43% at N = 20" holds in solo play. They stand still outside a round.
 - **SOLO-4** The Guardian doesn't know who is human: the GuardianView and every brain are unchanged.
 - **SOLO-5** Danger sense: each phone's status carries the Guardian's move and distance. The phone shows "HUNTING · 6 m" and, inside zap radius + 2 m, "DANGER" with a short vibration (at most once a second).
-- **SOLO-6** Close calls: coming within 1 m of zap range and escaping past 2 m alive, or being alive within 1 m outside a shockwave when it fires, gives +1 personal score and a "CLOSE CALL!" flash. 3 s cooldown per player. Team tokens are unaffected.
+- **SOLO-6** Close calls: coming within 1 m of zap range and escaping past 2 m alive, or being alive within 1 m outside a shockwave when it fires, gives +1 personal score and a "CLOSE CALL!" flash. 3 s cooldown per player, at most 5 per player per round (so kiting a guarding Guardian can't take over). Team tokens are unaffected.
 - **SOLO-7** Personal goal: ★ / ★★ / ★★★ for 2 / 4 / 6 tokens in a round, on the phone during and after the round and on the results card.
 - **SOLO-8** Spotlight: when 1–3 humans play among bots, the projector outlines them and keeps their name tags up. World labels sit under the HUD panels.
 
