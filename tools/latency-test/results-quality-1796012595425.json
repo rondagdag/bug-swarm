@@ -1,0 +1,313 @@
+{
+  "when": "2026-11-30T04:23:15.425Z",
+  "questions": 1,
+  "repeats": 3,
+  "passed": 14,
+  "rows": [
+    {
+      "id": "S01",
+      "story": "25 bugs packed around the Guardian, shockwave ready.",
+      "expected": [
+        "shockwave"
+      ],
+      "majority": "shockwave",
+      "picks": {
+        "shockwave": 3
+      },
+      "pass": true,
+      "scores": {
+        "firewall": 0.0032632742136041717,
+        "guard": 0.0063039499279594,
+        "hunt": 0.0006748831214477835,
+        "shockwave": 0.9897578927369887
+      },
+      "p50": 396.5475419999998
+    },
+    {
+      "id": "S02",
+      "story": "Swarm of 55 on the Guardian's own rack, shockwave ready.",
+      "expected": [
+        "shockwave"
+      ],
+      "majority": "shockwave",
+      "picks": {
+        "shockwave": 3
+      },
+      "pass": true,
+      "scores": {
+        "firewall": 0.0030351066222857647,
+        "guard": 0.006570959132871577,
+        "hunt": 0.0013055200393356186,
+        "shockwave": 0.989088414205507
+      },
+      "p50": 185.76233300000013
+    },
+    {
+      "id": "S03",
+      "story": "Guardian at a rack with 30 attackers, but shockwave is cooling down.",
+      "expected": [
+        "guard"
+      ],
+      "majority": "guard",
+      "picks": {
+        "guard": 3
+      },
+      "pass": true,
+      "scores": {
+        "firewall": 0.21121716418680714,
+        "guard": 0.7527507313335549,
+        "hunt": 0.036032104479638054
+      },
+      "p50": 178.92462499999965
+    },
+    {
+      "id": "S04",
+      "story": "Rack 1 swarmed by 45 attackers, Guardian 20 m away at rack 3, firewall ready.",
+      "expected": [
+        "firewall"
+      ],
+      "majority": "firewall",
+      "picks": {
+        "firewall": 3
+      },
+      "pass": true,
+      "scores": {
+        "firewall": 0.9334837660657543,
+        "guard": 0.04598463274640887,
+        "hunt": 0.01876222956244183,
+        "reboot": 0.0017693716253948926
+      },
+      "p50": 180.33483400000023
+    },
+    {
+      "id": "S05",
+      "story": "Rack 3 under heavy attack, Guardian 18 m away, firewall ready, shockwave cooling.",
+      "expected": [
+        "firewall",
+        "guard"
+      ],
+      "majority": "firewall",
+      "picks": {
+        "firewall": 3
+      },
+      "pass": true,
+      "scores": {
+        "firewall": 0.9348218453533385,
+        "guard": 0.06001966757105643,
+        "hunt": 0.00341109297250088,
+        "reboot": 0.0017473941031042593
+      },
+      "p50": 173.89445799999976
+    },
+    {
+      "id": "S06",
+      "story": "No bugs near the Guardian, rack 2 down to 10%, Guardian losing (55% kept).",
+      "expected": [
+        "reboot"
+      ],
+      "majority": "reboot",
+      "picks": {
+        "reboot": 3
+      },
+      "pass": true,
+      "scores": {
+        "firewall": 0.0011988837413522437,
+        "guard": 0.0012347741204632315,
+        "hunt": 0.12323402041596686,
+        "reboot": 0.8743323217222176
+      },
+      "p50": 168.1754579999997
+    },
+    {
+      "id": "S07",
+      "story": "Quiet moment: few attackers anywhere, rack 1 at 15%, plenty of time left.",
+      "expected": [
+        "reboot"
+      ],
+      "majority": "hunt",
+      "picks": {
+        "hunt": 3
+      },
+      "pass": false,
+      "scores": {
+        "firewall": 0.0009336048552637606,
+        "guard": 0.0012265381915718702,
+        "hunt": 0.7802283654659894,
+        "reboot": 0.19680435170090033,
+        "shockwave": 0.020807139786274607
+      },
+      "p50": 164.31295900000077
+    },
+    {
+      "id": "S08",
+      "story": "12 carriers streaming down the exit lane, racks quiet.",
+      "expected": [
+        "hunt"
+      ],
+      "majority": "hunt",
+      "picks": {
+        "hunt": 3
+      },
+      "pass": true,
+      "scores": {
+        "guard": 0.0008188104846246664,
+        "hunt": 0.9875643423261785,
+        "reboot": 0.011616847189196864
+      },
+      "p50": 175.60691700000007
+    },
+    {
+      "id": "S09",
+      "story": "120 bugs clustered in the open field, every rack quiet.",
+      "expected": [
+        "hunt"
+      ],
+      "majority": "hunt",
+      "picks": {
+        "hunt": 3
+      },
+      "pass": true,
+      "scores": {
+        "guard": 0.0008208916558115852,
+        "hunt": 0.9939760187564881,
+        "reboot": 0.005203089587700263
+      },
+      "p50": 204.37095799999952
+    },
+    {
+      "id": "S10",
+      "story": "Round just started: 85 s left, the whole crowd still in the open, nothing stolen yet.",
+      "expected": [
+        "hunt",
+        "guard"
+      ],
+      "majority": "hunt",
+      "picks": {
+        "hunt": 3
+      },
+      "pass": true,
+      "scores": {
+        "firewall": 0.0003979484184928091,
+        "guard": 0.00025708432307811676,
+        "hunt": 0.9950599954372823,
+        "shockwave": 0.004284971821146761
+      },
+      "p50": 170.4667499999996
+    },
+    {
+      "id": "S11",
+      "story": "Rack 2 attacked by 20, Guardian 15 m away, shockwave cooling.",
+      "expected": [
+        "guard",
+        "firewall"
+      ],
+      "majority": "firewall",
+      "picks": {
+        "firewall": 3
+      },
+      "pass": true,
+      "scores": {
+        "firewall": 0.794951907234351,
+        "guard": 0.15705538252042878,
+        "hunt": 0.04705855045171026,
+        "reboot": 0.00093415979350989
+      },
+      "p50": 172.3602090000004
+    },
+    {
+      "id": "S12",
+      "story": "Rack 2 attacked by 20, Guardian 15 m away, shockwave AND firewall cooling.",
+      "expected": [
+        "guard"
+      ],
+      "majority": "guard",
+      "picks": {
+        "guard": 3
+      },
+      "pass": true,
+      "scores": {
+        "guard": 0.9181061220537183,
+        "hunt": 0.07640103967540347,
+        "reboot": 0.005492838270878127
+      },
+      "p50": 170.72916700000133
+    },
+    {
+      "id": "S13",
+      "story": "Racks are low but bugs are close (reboot blocked); rack 1 has 30 attackers; abilities cooling.",
+      "expected": [
+        "guard"
+      ],
+      "majority": "guard",
+      "picks": {
+        "guard": 3
+      },
+      "pass": true,
+      "scores": {
+        "guard": 0.9722689385547941,
+        "hunt": 0.02773106144520582
+      },
+      "p50": 163.40795900000012
+    },
+    {
+      "id": "S14",
+      "story": "2 seconds left, 61% kept (just above the 60% win line), 5 carriers 2 m from the exit.",
+      "expected": [
+        "hunt",
+        "guard"
+      ],
+      "majority": "hunt",
+      "picks": {
+        "hunt": 3
+      },
+      "pass": true,
+      "scores": {
+        "guard": 0.0026310270956809733,
+        "hunt": 0.9872315278947982,
+        "reboot": 0.010137445009520851
+      },
+      "p50": 172.27562500000022
+    },
+    {
+      "id": "S15",
+      "story": "Small room (10 bugs), all 8 attackers on rack 3, Guardian 20 m away at rack 1.",
+      "expected": [
+        "guard",
+        "firewall"
+      ],
+      "majority": "firewall",
+      "picks": {
+        "firewall": 3
+      },
+      "pass": true,
+      "scores": {
+        "firewall": 0.8232117091647269,
+        "guard": 0.005424615495126595,
+        "hunt": 0.08627427079112326,
+        "reboot": 0.08458766490738187,
+        "shockwave": 0.0005017396416415296
+      },
+      "p50": 163.9417080000003
+    }
+  ],
+  "firstRaw": {
+    "model": "microsoft-decision-1.1",
+    "answers": {
+      "next_move": {
+        "type": "choice",
+        "choice": "shockwave",
+        "confidence": 0.9863438569826516,
+        "probabilities": {
+          "firewall": 0.0032632742136041717,
+          "guard": 0.0063039499279594,
+          "hunt": 0.0006748831214477835,
+          "shockwave": 0.9897578927369887
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 677,
+      "output_tokens": 1
+    }
+  }
+}
