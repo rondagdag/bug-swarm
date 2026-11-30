@@ -3,7 +3,10 @@
  * or by room code while the presenter allows open join. Sends input on change, at most 10 Hz.
  */
 import { Client, type Room } from "@colyseus/sdk";
-import { BUG_COLOR_NAMES, DASH_COOLDOWN_SECONDS, type PhoneStatus } from "@bugswarm/shared";
+import { BUG_COLOR_NAMES, DASH_COOLDOWN_SECONDS, STAR_GOALS, starsFor, type PhoneStatus } from "@bugswarm/shared";
+
+const MOVE_WORD: Record<string, string> = { hunt: "HUNTING", guard: "GUARDING", shockwave: "SHOCKWAVE", firewall: "FIREWALL", reboot: "REBOOTING" };
+const starText = (n: number) => "★".repeat(n) + "☆".repeat(STAR_GOALS.length - n);
 
 const $ = (id: string) => document.getElementById(id)!;
 const show = (id: "sJoin" | "sPlay") => { $("sJoin").classList.toggle("on", id === "sJoin"); $("sPlay").classList.toggle("on", id === "sPlay"); };
@@ -66,7 +69,18 @@ function play(room: Room) {
   });
   room.onMessage("status", (s: PhoneStatus & { now: number }) => { status = s; statusAt = performance.now(); render(); });
   room.onMessage("*", () => {});
-  type RoundEnd = { guardianWon: boolean; keptPct: number; yourTokens: number; at: number };
+  type RoundEnd = { guardianWon: boolean; keptPct: number; yourTokens: number; stars?: number; at: number };
+  // Close call (SOLO-6): a short flash and buzz.
+  let flashTimer = 0;
+  room.onMessage("closeCall", (m: { kind: string }) => {
+    const el = $("flash");
+    el.textContent = m.kind === "shockwave" ? "DODGED! +1" : "CLOSE CALL! +1";
+    el.style.display = "block";
+    navigator.vibrate?.([30, 30, 30]);
+    clearTimeout(flashTimer);
+    flashTimer = window.setTimeout(() => { el.style.display = "none"; }, 1200);
+  });
+  let lastBuzz = 0;
   let lastRound: RoundEnd | null = null;
   room.onMessage("roundEnd", (m: RoundEnd) => {
     lastRound = m;
@@ -99,11 +113,29 @@ function play(room: Room) {
     else if (status.channelPct > 0) parts.push(`grabbing… ${status.channelPct}%`);
     else if (status.phase === "playing") parts.push(`go steal a token · ${status.timeLeft}s`);
     else if (status.phase === "ended" && lastRound)
-      parts.push(`${lastRound.guardianWon ? "Guardian held" : "Bugs win!"} · you stole ${lastRound.yourTokens}`);
+      parts.push(`${lastRound.guardianWon ? "Guardian held" : "Bugs win!"} · you stole ${lastRound.yourTokens} ${starText(lastRound.stars ?? starsFor(lastRound.yourTokens))}`);
     else if (status.phase === "ended") parts.push("round over — next one soon");
     else parts.push("lobby — move around!");
     if (status.nearRack) parts.push(`near ${status.nearRack.replace("_", " ")}`);
     $("status").textContent = parts.join(" · ");
+
+    // Danger sense (SOLO-5): the Guardian's move and distance; buzz at most once a second inside the danger zone.
+    const playing = status.phase === "playing";
+    const hot = playing && status.alive && status.gDist !== undefined && status.dangerM !== undefined && status.gDist <= status.dangerM;
+    $("danger").textContent = playing && status.gAction && status.gDist !== undefined
+      ? hot ? `DANGER · ${MOVE_WORD[status.gAction] ?? status.gAction.toUpperCase()} ${Math.round(status.gDist)} m`
+      : `${MOVE_WORD[status.gAction] ?? status.gAction.toUpperCase()} · ${Math.round(status.gDist)} m` : "";
+    $("danger").classList.toggle("hot", !!hot);
+    if (hot && performance.now() - lastBuzz > 1000) { lastBuzz = performance.now(); navigator.vibrate?.(40); }
+
+    // Personal goal (SOLO-7): stars for 2 / 4 / 6 tokens this round.
+    const tokens = status.roundTokens ?? 0;
+    const next = STAR_GOALS.find((g) => tokens < g);
+    $("goal").innerHTML = "";
+    if (playing) {
+      const b = document.createElement("b"); b.textContent = starText(starsFor(tokens));
+      $("goal").append(b, ` ${tokens}${next ? `/${next}` : ""} tokens`);
+    }
     ($("reroll") as HTMLButtonElement).style.display = status.phase === "lobby" ? "" : "none";
     // Only a "playing" status newer than the round end means a new round (statuses can lag the roundEnd message).
     if (status.phase === "playing" && lastRound && status.now > lastRound.at) lastRound = null;

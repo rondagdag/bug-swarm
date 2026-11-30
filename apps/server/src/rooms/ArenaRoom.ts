@@ -10,7 +10,7 @@ import { Room, ServerError, type Client } from "colyseus";
 import { StateView } from "@colyseus/schema";
 import { randomInt } from "node:crypto";
 import {
-  BUG_COLORS, BUG_SHAPES, RACKS, SIM_STEP_MS, randomBugName, zoneOf,
+  BOT_COLOR, BOT_TARGET_MAX, BUG_COLORS, BUG_SHAPES, RACKS, SIM_STEP_MS, randomBugName, starsFor, zoneOf,
   type BrainName, type PhoneStatus, type PresenterMsg, type RoundResult,
 } from "@bugswarm/shared";
 import { ArenaState, Bug, Guardian, Rack } from "./state.ts";
@@ -26,6 +26,10 @@ import { realtimeDecisionBrain, type RealtimeDecisionBrain } from "../brains/dec
 import { Breaker, CallBudget, shownState } from "../brains/decision/breaker.ts";
 import { dailyBudget, decisionClient } from "../brains/decision/runtime.ts";
 import { TickLog, Window } from "../log.ts";
+import { botContext, botStreams, policyFor, type Policy } from "../sim/bots.ts";
+import { botsWanted, closeCallStep, dodgedShockwave, type NearState } from "./solo.ts";
+
+const BOT_TICK_MS = 100; // bots steer 10 times a second, like the bench (§10.2)
 
 type Role = "presenter" | "spectator" | "bug";
 interface Auth { role: Role }
@@ -62,7 +66,16 @@ export class ArenaRoom extends Room {
   private log!: TickLog;
   /** Sim step cost, for /metrics (NFR-2). */
   readonly stepMs = new Window();
-  private meta = new Map<string, BugMeta>();
+  private meta = new Map<string, BugMeta>(); // humans only
+  // Bot teammates (SOLO-1..4): driven by the bench's policies, each with its own random stream.
+  private bots = new Map<string, Policy>();
+  private botSeq = 0;
+  private botMemory = new Map<string, number>();
+  private botRng = botStreams(randomInt(2 ** 31), seededRng);
+  private botClock = 0;
+  // Close calls (SOLO-6), humans only.
+  private near = new Map<string, NearState>();
+  private seenShockwaveAt = -1;
   private nextIdentity = 0;
   /** Bumped when open join turns off, so tokens handed out by /api/join stop working. */
   private openJoinEpoch = 0;
@@ -79,12 +92,14 @@ export class ArenaRoom extends Room {
     this.state.assign({
       phase: "lobby", round: 0, brain: "", brainSource: "", scoresKind: "", optionSet: "v1",
       timeLeft: 0, tokensTotal: 0, tokensStolen: 0, nBugs: 0, locked: false, openJoin: false, roomCode: code,
+      botTarget: config.botTarget,
     });
     this.state.guardian = new Guardian({ xd: 0, zd: 40, action: "guard", threat: "low", breaker: "closed" });
     for (const r of RACKS) this.state.racks.push(new Rack({ id: r.id, xd: r.x * 10, zd: r.z * 10, tokens: 0, tokensStart: 0, firewalledUntil: 0 }));
 
     this.log = new TickLog(config.logDir, this.roomId);
     this.syncDecisionState();
+    this.rebalanceBots();
     this.setSimulationInterval((dt) => this.tick(dt), SIM_STEP_MS);
     this.clock.setInterval(() => this.sendStatus(), 1000 / STATUS_HZ);
     this.clock.setInterval(() => this.brainTick(), config.brainTickMs);
@@ -182,7 +197,73 @@ export class ArenaRoom extends Room {
     for (const viewer of this.clients) if (viewer.view && viewer !== client) viewer.view.add(bug);
     this.state.nBugs = this.state.bugs.size;
     this.meta.set(client.sessionId, { limiter: new RateLimiter(INPUT_PER_SECOND, this.world.now), rerolls: 0, pingReadyAt: 0, identity });
+    this.near.set(client.sessionId, { near: false, lastAt: -Infinity });
     client.send("you", { name: bug.name, color: bug.color, shape: bug.shape });
+    this.rebalanceBots(); // a human replaces a bot (SOLO-1)
+  }
+
+  // ---------- bot teammates (SOLO-1..4) ----------
+  /** Fill up to the target; each human replaces one bot. Bots leave first if they aren't carrying. */
+  private rebalanceBots() {
+    const want = botsWanted(this.state.botTarget, this.meta.size);
+    while (this.bots.size < want) this.addBot();
+    while (this.bots.size > want) {
+      const ids = [...this.bots.keys()];
+      const idle = ids.find((id) => !this.world.bugs.get(id)?.carrying) ?? ids[ids.length - 1];
+      this.removeBug(idle);
+    }
+    this.state.nBots = this.bots.size;
+  }
+
+  private addBot() {
+    const index = this.botSeq++, id = `bot-${index}`;
+    const sim = addBug(this.world, id);
+    const bug = new Bug({
+      name: "bot", bot: true, color: BOT_COLOR, shape: BUG_SHAPES[index % BUG_SHAPES.length],
+      xd: Math.round(sim.x * 10), zd: Math.round(sim.z * 10), alive: sim.alive, carrying: false, channelPct: 0, respawnAt: sim.respawnAt, score: 0, pingUntil: 0,
+    });
+    this.state.bugs.set(id, bug);
+    for (const viewer of this.clients) viewer.view?.add(bug);
+    this.bots.set(id, policyFor("mixed", index)); // 50% greedy, 30% evasive, 20% wander (SOLO-3)
+    this.state.nBugs = this.state.bugs.size;
+  }
+
+  /** Steer every bot, 10 times a second while a round is on; they stand still otherwise. */
+  private driveBots(dtMs: number) {
+    if (!this.bots.size) return;
+    if (this.world.phase !== "playing") {
+      for (const id of this.bots.keys()) setInput(this.world, id, 0, 0, false);
+      return;
+    }
+    this.botClock += dtMs;
+    if (this.botClock < BOT_TICK_MS) return;
+    this.botClock = 0;
+    const ctx = botContext(this.world, this.botRng, this.botMemory);
+    for (const [id, policy] of this.bots) {
+      const b = this.world.bugs.get(id);
+      if (!b) continue;
+      const i = policy(this.world, b, ctx);
+      setInput(this.world, id, i.dx, i.dz, i.dash);
+    }
+  }
+
+  /** Close calls (SOLO-6): escaping zap range, or dodging a shockwave by < 1 m. +1 personal point, never team tokens. */
+  private checkCloseCalls() {
+    if (this.world.phase !== "playing") return;
+    const w = this.world, g = w.guardian;
+    const blast = g.lastShockwaveAt !== this.seenShockwaveAt && g.lastShockwaveAt >= 0;
+    this.seenShockwaveAt = g.lastShockwaveAt;
+    for (const [id, s] of this.near) {
+      const b = w.bugs.get(id);
+      if (!b) continue;
+      const dist = Math.hypot(b.x - g.x, b.z - g.z);
+      const escaped = closeCallStep(s, { alive: b.alive, dist, zapRadius: w.balance.zapRadius, now: w.now });
+      const dodged = blast && dodgedShockwave({ alive: b.alive, dist, radius: w.balance.shockwaveRadius });
+      if (!escaped && !dodged) continue;
+      if (dodged) s.lastAt = w.now;
+      b.score += 1;
+      this.clients.find((c) => c.sessionId === id)?.send("closeCall", { kind: dodged ? "shockwave" : "zap" });
+    }
   }
 
   /** 8 colors x 4 shapes = 32 identities, assigned round-robin so neighbours differ (NFR-7). */
@@ -195,8 +276,13 @@ export class ArenaRoom extends Room {
     if (!this.state.bugs.has(id)) return;
     this.state.bugs.delete(id);
     simRemoveBug(this.world, id); // a carrier's token goes back to a rack
-    this.meta.delete(id);
+    const wasHuman = this.meta.delete(id);
+    this.near.delete(id);
+    this.bots.delete(id);
+    this.botMemory.delete(id);
     this.state.nBugs = this.state.bugs.size;
+    this.state.nBots = this.bots.size;
+    if (wasHuman) this.rebalanceBots(); // a bot takes the seat back
   }
 
   private onInput(client: Client, msg: unknown) {
@@ -240,6 +326,13 @@ export class ArenaRoom extends Room {
       // AI-13: demo the fallback on stage. Takes effect on the next brain tick.
       case "forceOffline": this.breaker.forced = !this.breaker.forced; this.syncDecisionState(); break;
       case "raiseBudget": this.eventBudget.raise(BUDGET_STEP); this.syncDecisionState(); break;
+      case "botTarget": {
+        const n = Number((msg as { n?: unknown }).n);
+        if (!Number.isInteger(n)) break;
+        this.state.botTarget = Math.min(BOT_TARGET_MAX, Math.max(0, n));
+        this.rebalanceBots();
+        break;
+      }
       default: break; // approve / reject arrive with the coach (Phase 6)
     }
     client.send("lobby", this.lobbyInfo());
@@ -350,7 +443,12 @@ export class ArenaRoom extends Room {
       tokensTotal: sum.tokensTotal, tokensKept: sum.tokensKept, keptPct: sum.keptPct, guardianWon: sum.guardianWon,
       zaps: sum.zaps, actionCounts: sum.actionCounts,
       ...this.decisionSummary(),
-      topThieves: sum.thieves.map((t) => ({ name: name(t.id), score: t.score })),
+      // Humans only (SOLO-2): bots' steals count for the team, but never on the leaderboard.
+      // The sim's top 5 can be all bots, so rank the humans here.
+      topThieves: [...this.meta.keys()].map((id) => ({ id, score: this.world.bugs.get(id)?.roundScore ?? 0 }))
+        .filter((t) => t.score > 0).sort((a, b) => b.score - a.score).slice(0, 5)
+        .map((t) => ({ name: name(t.id), score: t.score, stars: starsFor(t.score) })),
+      bots: this.bots.size,
     };
     this.results.push(result);
     this.log.end({ result });
@@ -358,7 +456,7 @@ export class ArenaRoom extends Room {
     for (const c of this.clients) {
       const sim = this.world.bugs.get(c.sessionId);
       // `at` (sim ms) lets the phone tell this apart from a stale "playing" status still in flight.
-      if (sim) c.send("roundEnd", { guardianWon: result.guardianWon, keptPct: result.keptPct, yourTokens: sim.roundScore, at: this.world.now });
+      if (sim) c.send("roundEnd", { guardianWon: result.guardianWon, keptPct: result.keptPct, yourTokens: sim.roundScore, stars: starsFor(sim.roundScore), at: this.world.now });
       else c.send("roundResult", { ...result, history: this.results.slice(0, -1) });
     }
   }
@@ -376,8 +474,10 @@ export class ArenaRoom extends Room {
   // ---------- loop ----------
   private tick(dtMs: number) {
     const t0 = performance.now();
+    this.driveBots(dtMs);
     const summary = step(this.world, dtMs);
     this.stepMs.push(performance.now() - t0);
+    this.checkCloseCalls();
     this.syncState();
     if (summary) this.onRoundEnd(summary);
   }
@@ -435,6 +535,11 @@ export class ArenaRoom extends Room {
         alive: bug.alive, entering: sim.entering, respawnAt: bug.respawnAt, carrying: bug.carrying, channelPct: bug.channelPct,
         dashReadyAt: sim.dashReadyAt, score: bug.score, phase: this.state.phase, timeLeft: this.state.timeLeft,
         nearRack: zone.startsWith("rack_") ? zone : null,
+        // Danger sense and personal goal (SOLO-5, SOLO-7).
+        gAction: this.world.guardian.action,
+        gDist: Math.round(Math.hypot(sim.x - this.world.guardian.x, sim.z - this.world.guardian.z) * 10) / 10,
+        dangerM: Math.round((this.world.balance.zapRadius + 2) * 10) / 10,
+        roundTokens: sim.roundScore,
       };
       client.send("status", { ...status, now: this.world.now });
     }

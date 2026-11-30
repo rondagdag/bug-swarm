@@ -33,6 +33,14 @@
       #dash .cool { position: absolute; left: 0; bottom: 0; height: 100%; width: 0; background: rgba(86,180,233,0.25); }
       #dash.cooling { opacity: 0.55; }
       #ping, #reroll { flex: 1; font-size: 18px; }
+      /* Danger sense, goal and close calls (SOLO-5..7). Words, not just colour. */
+      #info { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; font-size: 16px; }
+      #danger { font-weight: 700; color: var(--quiet); white-space: nowrap; }
+      #danger.hot { color: #111; background: var(--warn); border-radius: 8px; padding: 0 8px; }
+      #goal { color: var(--quiet); white-space: nowrap; }
+      #goal b { color: #f0e442; letter-spacing: 2px; }
+      #flash { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); font-size: 34px; font-weight: 900; color: #111;
+        background: #f0e442; padding: 10px 18px; border-radius: 14px; display: none; pointer-events: none; }
       #banner { display: none; padding: 8px 12px; border-radius: 10px; background: var(--warn); color: #111; font-weight: 700; margin-top: 10px; text-align: center; }
     </style>
   </head>
@@ -56,7 +64,9 @@
         <div><div id="name">…</div><div id="status">connecting…</div></div>
         <div id="score" aria-label="Your score">0</div>
       </div>
+      <div id="info"><div id="danger" aria-live="polite"></div><div id="goal"></div></div>
       <div id="banner"></div>
+      <div id="flash" role="status"></div>
       <div id="pad">
         <div id="stick" tabindex="0" role="application" aria-label="Movement: drag, or use the arrow keys"><div class="hint">drag to move</div><div id="knob"></div></div>
         <div id="actions">

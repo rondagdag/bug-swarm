@@ -1,6 +1,6 @@
 # Bug Swarm vs. the Guardian — Technical Spec
 
-Status: **draft v0.3** · Owner: Ron Dagdag · Last updated: 2026-11-29
+Status: **draft v0.4** · Owner: Ron Dagdag · Last updated: 2026-11-29
 Changes from v0.1: see [§17 Changelog](#17-changelog). Requirement IDs are referenced by the plan and by tests.
 
 ---
@@ -140,6 +140,19 @@ The Guardian runs exactly one action. Movement speed is 5 m/s (`TUNING.guardianS
 - **G-19** The Guardian wins if tokens kept ≥ 60% of tokens total at the end.
 - **G-20** At round end: broadcast `RoundResult` (§7.4), write the round log (§11), post to the Coach (§6).
 - **G-21** Bugs can join at any phase; joining mid-round spawns after 3 s. The presenter can **lock** the room (no new joins).
+
+### 4.6 Small crowds: bot teammates (SOLO)
+
+With 1–2 players, every Rules threshold except hunt is out of reach (shockwave needs 5 bugs in range, firewall 4 attackers, guard 3 carriers), so the Guardian only ever hunts. Bot teammates fix this without changing the rules or the brains.
+
+- **SOLO-1** Bots fill the room up to `BOT_TARGET` bugs (default 20). Each human replaces a bot; at ≥ 20 humans there are none. The presenter changes the target with `[` / `]` (steps of 5, 0–100). 0 = true 1v1, a test mode where Rules only hunts.
+- **SOLO-2** Bots are grey, 25% smaller, named "bot", with no pun names. Their steals count toward the team total (G-19), but never in Top Thieves or on the results card. `RoundResult.bots` records how many played.
+- **SOLO-3** Bots run the bench's `mixed` policies (§10.2) from the sim core, so "Rules wins ~43% at N = 20" holds in solo play. They stand still outside a round.
+- **SOLO-4** The Guardian doesn't know who is human: the GuardianView and every brain are unchanged.
+- **SOLO-5** Danger sense: each phone's status carries the Guardian's move and distance. The phone shows "HUNTING · 6 m" and, inside zap radius + 2 m, "DANGER" with a short vibration (at most once a second).
+- **SOLO-6** Close calls: coming within 1 m of zap range and escaping past 2 m alive, or being alive within 1 m outside a shockwave when it fires, gives +1 personal score and a "CLOSE CALL!" flash. 3 s cooldown per player. Team tokens are unaffected.
+- **SOLO-7** Personal goal: ★ / ★★ / ★★★ for 2 / 4 / 6 tokens in a round, on the phone during and after the round and on the results card.
+- **SOLO-8** Spotlight: when 1–3 humans play among bots, the projector outlines them and keeps their name tags up. World labels sit under the HUD panels.
 
 ---
 
@@ -309,7 +322,7 @@ interface BrainResult {
 | `input` | phone → server | `{ dx, dz, dash? }` | Sent on change, ≤ 10/s. Non-finite values reject the message. Clamped to [−1, 1]. Over budget (20 msgs/s) → dropped. (NET-8) |
 | `reroll` | phone → server | — | Lobby only, max 5 per session |
 | `ping` | phone → server | — | Your bug pulses with your name on the projector for 1.5 s. Cooldown 5 s (NET-9) |
-| `presenter` | projector → server | `{ cmd: "start", brain } \| "stop" \| "forceOffline" \| "lock" \| "openJoin" \| "approve" \| "reject" \| "raiseBudget" \| "reset"` | Presenter-authenticated only |
+| `presenter` | projector → server | `{ cmd: "start", brain } \| { cmd: "botTarget", n } \| "stop" \| "forceOffline" \| "lock" \| "openJoin" \| "approve" \| "reject" \| "raiseBudget" \| "reset"` | Presenter-authenticated only |
 | `status`, `you` | server → phone | see NET-6 | |
 | `roundResult` | server → all | `RoundResult` | |
 | `coach` | server → projector | `CoachMsg` with optional proposal | |
@@ -340,6 +353,7 @@ interface BrainResult {
 | `J` | Toggle open join (room code) | `B` | Raise event budget +1,000 |
 | `A` / `X` | Approve / reject coach proposal | `V` | Replay view (§8.4) |
 | `R` | Reset session | `P` | Show/hide panel |
+| `[` / `]` | Bot target −5 / +5 (SOLO-1) | | |
 
 - **PJ-5** Without a presenter key, the projector page is a read-only spectator view.
 
@@ -396,7 +410,7 @@ After a Decision round, the presenter can open a replay of 3 key moments from th
 
 ## 12. Configuration
 
-Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_SECONDS, BRAIN_TICK_MS, AZURE_ENDPOINT, DEPLOYMENT_NAME, AZURE_API_KEY, DECISION_ASK_THREAT, EVENT_CALL_CAP, DAILY_CALL_CAP, BENCH_CALL_CAP, COACH_URL, LOG_DIR`. For local tests without Azure, `tools/fake-decision` serves the same API (plumbing only). Missing Decision config → the Decision brain reports `fallback`, the breaker shows `off`, and the server logs one warning (never fatal).
+Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_SECONDS, BRAIN_TICK_MS, AZURE_ENDPOINT, DEPLOYMENT_NAME, AZURE_API_KEY, DECISION_ASK_THREAT, EVENT_CALL_CAP, DAILY_CALL_CAP, BENCH_CALL_CAP, COACH_URL, LOG_DIR, BOT_TARGET`. For local tests without Azure, `tools/fake-decision` serves the same API (plumbing only). Missing Decision config → the Decision brain reports `fallback`, the breaker shows `off`, and the server logs one warning (never fatal).
 
 ## 13. Non-functional requirements
 
@@ -444,6 +458,8 @@ Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_S
 | OQ-9 | Terms check for publishing benchmark comparisons | Ron, before the article |
 
 ## 17. Changelog
+
+**v0.4** (small-crowd play, Phase 4.5): bot teammates fill rooms to 20 (SOLO-1..4); danger sense, close calls, a star goal and a spotlight for the humans (SOLO-5..8). No change to the sim rules, the brains, the balance or the headless benchmark.
 
 **v0.3** (from building Phases 3 and 4):
 - Balance, after the sweep and a playtest: tokens per rack 22 + 1.25·N; pickup 1.0 s; carry 3.5 m/s; Guardian 5 m/s (was 7), slower than a walking bug (6 m/s). Rules wins 43 / 57 / 45% at N = 20 / 100 / 300; Random 28 / 25 / 0%; a reboot-spam exploit brain 3 / 0 / 0% (BAL-5, G-5..G-7). Every knob lives in `TUNING`.

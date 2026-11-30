@@ -148,9 +148,12 @@ async def main():
             await asyncio.sleep(0.5)
             s = await state(proj)
             me = next(b for b in s["bugs"].values() if b["name"] == names[0])
-            note(s["stolen"] == before + 1 and me["score"] == 1, f"delivered at the exit: stolen {before}->{s['stolen']}, score {me['score']}")
+            # Score can also include close calls (+1 each, SOLO-6), so the exact check is on tokens.
+            goal = await phones[0].text_content("#goal")
+            note(s["stolen"] == before + 1 and me["score"] >= 1 and "1/2 tokens" in goal,
+                 f"delivered at the exit: stolen {before}->{s['stolen']}, score {me['score']}, phone goal '{goal}'")
             sc = await phones[0].text_content("#score")
-            note(sc == "1", f"phone score shows {sc}")
+            note(sc == str(me["score"]), f"phone score shows {sc} (server {me['score']})")
 
         # --- 3. Walk phone 1 into the Guardian: it should get zapped ---
         stick1 = Stick(phones[1])

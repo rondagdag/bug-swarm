@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, type Room } from "@colyseus/sdk";
 import { startFakeDecision } from "../../../tools/fake-decision/server.ts";
+import { BOT_COLOR } from "@bugswarm/shared";
 
 const PORT = 2599;
 const BOTS = Number(process.env.BOTS ?? 30);
@@ -30,6 +31,7 @@ const logDir = mkdtempSync(join(tmpdir(), "bugswarm-logs-"));
 const server = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
   env: {
     ...process.env, PORT: String(PORT), ADMIN_KEY: KEY, JOIN_SECRET: SECRET, PHONE_URL: "http://phones.test", ROUND_SECONDS: "4",
+    BOT_TARGET: "0", // most checks count real phones; section 8 turns bots on
     AZURE_ENDPOINT: `http://localhost:${FAKE_PORT}`, DEPLOYMENT_NAME: "fake", AZURE_API_KEY: FAKE_KEY, LOG_DIR: logDir,
   },
   stdio: ["ignore", "pipe", "pipe"],
@@ -239,6 +241,42 @@ try {
     && ticks.some((l) => l.source === "decision" && l.view?.available_actions) && ticks.every((l) => typeof l.breaker === "string"),
     `tick logs: ${files.length} files, ${ticks.length} ticks, ${ticks.filter((l) => l.source === "decision").length} by Decision`);
   check(!JSON.stringify(lines).includes(FAKE_KEY) && !JSON.stringify(lines).includes(KEY), "tick logs hold no keys");
+
+  // 8. Bot teammates (SOLO-1..7): fill to the target, a human replaces a bot, bots stay off the leaderboard.
+  presenter.send("presenter", { cmd: "stop" });
+  await sleep(200);
+  const humans = phones.length;
+  presenter.send("presenter", { cmd: "botTarget", n: humans + 10 });
+  const botBugs = () => [...projState.bugs.values()].filter((b: any) => b.bot);
+  check(await until(() => projState.nBots === 10 && projState.nBugs === humans + 10, 1500)
+    && botBugs().length === 10 && botBugs().every((b: any) => b.name === "bot" && b.color === BOT_COLOR),
+    `bots fill to the target: ${humans} phones + ${projState.nBots} grey, nameless bots (target ${projState.botTarget})`);
+  if (projState.locked) { presenter.send("presenter", { cmd: "lock" }); await until(() => !projState.locked, 1000); }
+  const extra = await new Client(url).joinById(roomId, { role: "bug", token });
+  check(await until(() => projState.nBots === 9 && projState.nBugs === humans + 10, 1500), `a human who joins replaces a bot (${projState.nBots} bots)`);
+  await extra.leave();
+  check(await until(() => projState.nBots === 10, 1500), `a bot takes the seat back when they leave (${projState.nBots} bots)`);
+
+  let st0: any = null;
+  phones[0].onMessage("status", (s) => { st0 = s; });
+  const before = results.length;
+  presenter.send("presenter", { cmd: "start", brain: "rules" });
+  await sleep(1200);
+  check(st0?.phase === "playing" && typeof st0.gAction === "string" && typeof st0.gDist === "number" && st0.dangerM > 0 && typeof st0.roundTokens === "number",
+    `phones get danger sense and their goal count: ${st0?.gAction} at ${st0?.gDist} m (danger inside ${st0?.dangerM} m), ${st0?.roundTokens} tokens`);
+  const moved = botBugs().filter((b: any) => b.xd !== 0 || b.zd !== 0).length;
+  check(moved > 0, `bots play during the round (${moved} on the move)`);
+  await until(() => results.length > before, 5000);
+  const br = results[results.length - 1];
+  check(br?.bots === 10 && br.n === humans + 10 && br.topThieves.every((t: any) => t.name !== "bot" && typeof t.stars === "number"),
+    `round result: ${br?.n} bugs incl. ${br?.bots} bots, top thieves humans only (${br?.topThieves.map((t: any) => t.name).join(", ") || "none"})`);
+  presenter.send("presenter", { cmd: "botTarget", n: 0 });
+  check(await until(() => projState.nBots === 0 && projState.nBugs === humans, 1500), "target 0 removes every bot (1v1 test mode)");
+  presenter.send("presenter", { cmd: "botTarget", n: 1e9 });
+  await sleep(200);
+  check(projState.botTarget === 100, `the target is capped at 100 (${projState.botTarget})`);
+  presenter.send("presenter", { cmd: "botTarget", n: 0 });
+  await sleep(200);
 
   // A room disposed mid-round still closes its log with an end line (TEL-1).
   presenter.send("presenter", { cmd: "start", brain: "rules" });

@@ -97,13 +97,15 @@ async function main() {
   const FALLBACK_WHY: Record<string, string> = { forced: "offline", budget: "budget", open: "breaker open", "half-open": "retrying", off: "not set up", closed: "waiting" };
   const BREAKER_LABEL: Record<string, string> = { closed: "online", open: "breaker OPEN (10 s)", "half-open": "trying again", budget: "out of BUDGET", forced: "forced OFFLINE" };
   const hud = () => {
-    $("players").textContent = `${state.nBugs ?? 0} bug${state.nBugs === 1 ? "" : "s"}`;
+    const humans = (state.nBugs ?? 0) - (state.nBots ?? 0);
+    $("players").textContent = `${humans} player${humans === 1 ? "" : "s"}` + (state.nBots ? ` + ${state.nBots} bots` : "");
     $("phase").textContent = String(state.phase ?? "lobby").toUpperCase();
     $("pLock").textContent = state.locked ? "ON" : "off";
     const br = String(state.guardian?.breaker ?? "");
     $("pDecision").textContent = br === "off" ? "not configured (key 3 plays Rules as FALLBACK)" : BREAKER_LABEL[br] ?? br;
     $("pOffline").textContent = br === "forced" ? "ON" : "off";
     $("pBudget").textContent = `${state.budgetUsed ?? 0} / ${state.budgetCap ?? 0}`;
+    $("pBots").textContent = `fill to ${state.botTarget ?? 0} (${state.nBots ?? 0} bots now)`;
     $("pOpen").textContent = state.openJoin ? "ON" : "off";
     $("codeWrap").style.display = state.openJoin ? "block" : "none";
     $("phase").className = "badge" + (state.locked ? " warn" : "");
@@ -168,7 +170,7 @@ async function main() {
     h.className = r.guardianWon ? "won" : "lost";
     h.textContent = r.guardianWon ? "The Guardian held!" : "The bugs got through!";
     const line = document.createElement("div");
-    line.textContent = `Round ${r.round} · ${r.brain.toUpperCase()} brain · kept ${r.tokensKept}/${r.tokensTotal} tokens (${r.keptPct}%) · ${r.zaps} zap${r.zaps === 1 ? "" : "s"} · ${r.n} bug${r.n === 1 ? "" : "s"}`;
+    line.textContent = `Round ${r.round} · ${r.brain.toUpperCase()} brain · kept ${r.tokensKept}/${r.tokensTotal} tokens (${r.keptPct}%) · ${r.zaps} zap${r.zaps === 1 ? "" : "s"} · ${r.n - (r.bots ?? 0)} player${r.n - (r.bots ?? 0) === 1 ? "" : "s"}${r.bots ? ` + ${r.bots} bots` : ""}`;
     body.append(h, line);
     if (r.topThieves.length) {
       const t = document.createElement("table");
@@ -178,6 +180,9 @@ async function main() {
         tr.insertCell().textContent = `${i + 1}.`;
         tr.insertCell().textContent = x.name;
         tr.insertCell().textContent = `${x.score} token${x.score === 1 ? "" : "s"}`;
+        const st = tr.insertCell(); // personal goal (SOLO-7), with words for screen readers
+        st.textContent = "★".repeat(x.stars ?? 0) + "☆".repeat(3 - (x.stars ?? 0));
+        st.setAttribute("aria-label", `${x.stars ?? 0} of 3 stars`);
       });
       body.append(cap, t);
     }
@@ -209,6 +214,8 @@ async function main() {
       if (k === "j") room.send("presenter", { cmd: "openJoin" });
       if (k === "o") room.send("presenter", { cmd: "forceOffline" });  // AI-13: demo the fallback
       if (k === "b") room.send("presenter", { cmd: "raiseBudget" });   // AI-12: +1,000 calls
+      // SOLO-1: bot fill target, in steps of 5 ("[" fewer, "]" more).
+      if (k === "[" || k === "]") room.send("presenter", { cmd: "botTarget", n: (room.state.botTarget ?? 0) + (k === "]" ? 5 : -5) });
       if (k === "p") $("presenter").style.display = $("presenter").style.display === "none" ? "block" : "none";
       if (k === "q") { showJoin = !showJoin; $("join").style.display = showJoin ? "block" : "none"; }
     });
