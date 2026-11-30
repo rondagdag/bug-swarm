@@ -299,7 +299,8 @@ interface BrainResult {
 - `ArenaState`: `phase, round, brain, brainSource, scoresKind, optionSet, timeLeft, tokensTotal, tokensStolen, nBugs, locked, bugs (map), racks (array), guardian, roomCode, openJoin, budgetUsed, budgetCap`
 - `Bug`: `name, color, shape, xd, zd (int16 dm), carrying, channelPct, alive, respawnAt, score, pingUntil`
 - `Rack`: `id, xd, zd, tokens, tokensStart, firewalledUntil`
-- `Guardian`: `xd, zd, action, threat, pHunt, pGuard, pShockwave, pFirewall, pReboot, shockwaveReadyAt, firewallReadyAt, lastShockwaveAt, breaker (`closed | open | half-open | budget | forced | off`), available, pick (the brain's pick; `action` can differ after an override), decisionMs`
+- `Guardian`: `xd, zd, action, threat, pHunt, pGuard, pShockwave, pFirewall, pReboot, shockwaveReadyAt, firewallReadyAt, lastShockwaveAt, breaker, available, pick, decisionMs`
+  - `breaker` is one of closed, open, half-open, budget, forced, off. `pick` is the brain's pick; `action` can differ after an override.
 
 ### 7.4 Messages
 
