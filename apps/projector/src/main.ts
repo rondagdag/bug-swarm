@@ -95,7 +95,7 @@ async function main() {
   // Opt-in hook for end-to-end tests: exposes only state this page already renders.
   if (new URLSearchParams(location.search).has("debug")) (window as any).__bs = { state, sessionId: room.sessionId, presenter: (m: unknown) => room.send("presenter", m) };
   const FALLBACK_WHY: Record<string, string> = { forced: "offline", budget: "budget", open: "breaker open", "half-open": "retrying", off: "not set up", closed: "waiting" };
-  const BREAKER_LABEL: Record<string, string> = { closed: "online", open: "breaker OPEN (10 s)", "half-open": "trying again", budget: "out of BUDGET (press B)", forced: "forced OFFLINE" };
+  const BREAKER_LABEL: Record<string, string> = { closed: "online", open: "breaker OPEN (10 s)", "half-open": "trying again", budget: "out of BUDGET", forced: "forced OFFLINE" };
   const hud = () => {
     $("players").textContent = `${state.nBugs ?? 0} bug${state.nBugs === 1 ? "" : "s"}`;
     $("phase").textContent = String(state.phase ?? "lobby").toUpperCase();

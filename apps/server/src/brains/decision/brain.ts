@@ -8,7 +8,7 @@
 import type { Action, GuardianView } from "@bugswarm/shared";
 import { rulesBrain, threatFrom, type Brain, type BrainResult } from "../brain.ts";
 import type { DecisionClient } from "./client.ts";
-import type { DecisionAnswer } from "./parse.ts";
+import { normaliseScores, type DecisionAnswer } from "./parse.ts";
 import { Breaker, CallBudget, shownState } from "./breaker.ts";
 
 /** Per-round numbers for RoundResult and /metrics (NFR-2). */
@@ -19,6 +19,8 @@ export class DecisionStats {
   fallbackTicks = 0;
   latencies: number[] = [];
   lastError = "";
+  /** Calls still waiting for an answer, so not yet in failures or latencies. */
+  get pending() { return this.calls - this.failures - this.latencies.length; }
   pct(p: number): number | null {
     if (!this.latencies.length) return null;
     const s = [...this.latencies].sort((a, b) => a - b);
@@ -98,7 +100,10 @@ export function realtimeDecisionBrain(o: RealtimeOpts): RealtimeDecisionBrain {
         && view.available_actions.includes(latest.pick);
       if (!usable) { stats.fallbackTicks++; return fallbackOf(view, fallback); }
       const a = latest!;
-      return { scores: a.scores, scoresKind: a.scoresKind, pick: a.pick, threat: a.threat ?? threatFrom(view), source: "decision", latencyMs: Math.round(a.ms) };
+      // The answer was scored for the actions available when it was asked; some may be blocked now.
+      const shown = normaliseScores(a.scores, a.pick, view.available_actions);
+      const scoresKind = a.scoresKind === "pickOnly" ? a.scoresKind : shown.scoresKind;
+      return { scores: shown.scores, scoresKind, pick: a.pick, threat: a.threat ?? threatFrom(view), source: "decision", latencyMs: Math.round(a.ms) };
     },
   };
 }

@@ -66,7 +66,10 @@ export class Breaker {
 /** A call cap. `raise` is the presenter's "B" key. */
 export class CallBudget {
   used = 0;
-  constructor(public cap: number) {}
+  constructor(public cap: number) {
+    // NaN or Infinity would never exhaust, silently removing the paid-call limit.
+    if (!Number.isInteger(cap) || cap < 0) throw new Error(`call cap must be a whole number of 0 or more (got ${cap})`);
+  }
   get left() { return Math.max(0, this.cap - this.used); }
   get exhausted() { return this.used >= this.cap; }
   use() { this.used++; }

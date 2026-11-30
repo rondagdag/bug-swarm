@@ -211,7 +211,7 @@ interface BrainResult {
 - **AI-9** Non-blocking (realtime mode):
   - At most one call in flight. Each brain tick uses the latest completed answer.
   - The answer's age is measured from its **`snapshotAt`** (when the view was taken), not from when the response arrived.
-  - If the age > 2 × `BRAIN_TICK_MS`, or the answer's pick is no longer available, the tick uses Rules with `source = "fallback"`.
+  - If the age > 2 × `BRAIN_TICK_MS`, the answer's pick is no longer available, or the breaker isn't `closed` (open, half-open, budget or forced), the tick uses Rules with `source = "fallback"`.
 - **AI-10** Timeout = `0.9 × BRAIN_TICK_MS` (derived, not separately configured). A timed-out call counts as a failure.
 - **AI-11** Circuit breaker: `closed` → `open` after **5** consecutive failures. `open` lasts 10 s (Rules, `fallback`). Then `half-open` allows one trial call: success → `closed`, failure → `open`.
 - **AI-12** Budgets:
@@ -314,7 +314,7 @@ interface BrainResult {
 | `roundResult` | server → all | `RoundResult` | |
 | `coach` | server → projector | `CoachMsg` with optional proposal | |
 
-`RoundResult` adds to v0.1: `n, seed, optionSet, decisionP95Ms, fallbackShare` (share of ticks with source `fallback`), and `valid` (false if the Decision round's fallback share > 5%).
+`RoundResult` adds to v0.1: `n, seed, optionSet, decisionP95Ms, decisionPending` (calls still unanswered at round end, not counted in failures or latency), `fallbackShare` (share of ticks with source `fallback`), and `valid` (false if the Decision round's fallback share > 5%).
 
 ---
 

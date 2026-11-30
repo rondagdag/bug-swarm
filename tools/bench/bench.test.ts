@@ -59,5 +59,7 @@ describe("lockstep Decision (BENCH-4)", async () => {
     expect(c.rounds).toBe(0);
     expect(c.calls).toBe(budget.used);
     expect(c.failures).toBeGreaterThan(0);
+    expect(c.p50Ms).toBeNull();        // latency of invalid rounds isn't reported
+    expect(c.ms).toBeGreaterThan(0);   // but the time they took still counts per round
   });
 });

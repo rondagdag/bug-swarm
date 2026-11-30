@@ -111,12 +111,14 @@ export async function cellLockstep(o: Omit<RunOpts, "seed" | "brain">, seeds: nu
   for (let s = 0; s < seeds; s++) {
     const brain = newBrain();
     const r = await runRoundLockstep({ ...o, seed: firstSeed + s }, brain);
-    calls += brain.stats.calls; failures += brain.stats.failures; lat.push(...brain.stats.latencies);
-    if (brain.stats.fallbackShare > 0.05) invalid++; else valid.push(r);
+    calls += brain.stats.calls; failures += brain.stats.failures;
+    if (brain.stats.fallbackShare > 0.05) invalid++;
+    else { valid.push(r); lat.push(...brain.stats.latencies); }
   }
   const sorted = lat.sort((a, b) => a - b), q = (p: number) => (sorted.length ? Math.round(sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]) : null);
   const base = valid.length ? statsOf(valid, t0) : { wins: 0, rounds: 0, winRate: 0, meanKept: 0, ciLow: 0, ciHigh: 0, zaps: 0, ms: 0 };
-  return { ...base, invalid, calls, failures, p50Ms: q(0.5), p95Ms: q(0.95) };
+  // ms/round covers every round played, valid or not.
+  return { ...base, ms: (performance.now() - t0) / seeds, invalid, calls, failures, p50Ms: q(0.5), p95Ms: q(0.95) };
 }
 
 function statsOf(rs: RoundSummary[], t0: number): CellStats {

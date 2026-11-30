@@ -170,6 +170,13 @@ describe("budgets", () => {
     expect(ev.left).toBe(1000);
     expect(shownState(b, [ev])).toBe("closed");
   });
+  it("rejects caps that could not be enforced", () => {
+    for (const cap of [NaN, Infinity, -1, 1.5]) {
+      expect(() => new CallBudget(cap)).toThrow(/call cap/);
+      expect(() => new DailyBudget(cap)).toThrow(/call cap/);
+    }
+    expect(new CallBudget(0).exhausted).toBe(true);
+  });
   it("the daily cap resets at UTC midnight", () => {
     let t = Date.parse("2026-12-01T23:59:00Z");
     const d = new DailyBudget(1, () => t);
@@ -252,6 +259,25 @@ describe("realtime Decision brain", () => {
     const r = brain.decide(view(["hunt", "guard"])); // shockwave went on cooldown
     expect(r.source).toBe("fallback");
     expect(["hunt", "guard"]).toContain(r.pick);
+  });
+  it("renormalises a cached answer over the actions available now (AI-8)", async () => {
+    const scores = { hunt: 0.2, guard: 0.2, shockwave: 0.6, firewall: 0, reboot: 0 };
+    const ask = async (answer: typeof scores) => {
+      const client: DecisionClient = { optionSetId: "v1", call: async () => ({ pick: "hunt", scores: answer, scoresKind: "probs", ms: 1 }) };
+      const brain = realtimeDecisionBrain({ client, breaker: new Breaker(), budgets: [new CallBudget(10)], brainTickMs: 500 });
+      brain.decide(view()); await flush();
+      return brain.decide(view(["hunt", "guard"])); // shockwave went on cooldown
+    };
+    expect(await ask(scores)).toMatchObject({ scoresKind: "probs", scores: { hunt: 0.5, guard: 0.5, shockwave: 0 } });
+    expect(scores.shockwave).toBe(0.6); // the cached answer itself is untouched
+    expect(await ask({ ...scores, hunt: 0, guard: 0 })).toMatchObject({ scoresKind: "pickOnly", scores: { hunt: 1, shockwave: 0 } });
+  });
+  it("counts calls that have not answered yet as pending", async () => {
+    const { brain, pending } = setup();
+    brain.decide(view());
+    expect(brain.stats.pending).toBe(1);
+    pending[0].resolve("hunt"); await flush();
+    expect(brain.stats.pending).toBe(0);
   });
   it("force offline flips to fallback on the very next tick, even with a fresh answer", async () => {
     const { brain, pending, breaker, advance } = setup();

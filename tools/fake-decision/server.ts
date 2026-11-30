@@ -46,7 +46,8 @@ export function startFakeDecision(port: number, init: Partial<FakeOpts> = {}): P
       }, opts.latencyMs);
     });
   });
-  return new Promise((resolve) => server.listen(port, () => resolve({ server, opts, calls: () => calls })));
+  // Loopback only: /_control changes settings and echoes them, including apiKey.
+  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve({ server, opts, calls: () => calls })));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

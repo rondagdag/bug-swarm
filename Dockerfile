@@ -20,6 +20,8 @@ COPY --from=build /app/packages ./packages
 COPY --from=build /app/apps/server ./apps/server
 COPY --from=build /app/apps/projector/dist ./apps/projector/dist
 COPY --from=build /app/apps/phone/dist ./apps/phone/dist
+# Tick logs (LOG_DIR default): /app stays root-owned, so give the server user its own folder.
+RUN mkdir logs && chown node:node logs
 EXPOSE 8080
 USER node
 CMD ["node", "--import", "tsx", "apps/server/src/main.ts"]

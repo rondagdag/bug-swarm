@@ -3,7 +3,7 @@ import { checkConfig, config } from "./config.ts";
 
 describe("checkConfig", () => {
   it("warns in dev and refuses to start in production without real secrets", () => {
-    Object.assign(config, { presenterKey: "change-me", joinSecret: "" });
+    Object.assign(config, { presenterKey: "change-me", joinSecret: "", azureEndpoint: "", deployment: "" });
     const logs: string[] = [];
     checkConfig((m) => logs.push(m), false);
     expect(logs.filter((m) => /ADMIN_KEY|JOIN_SECRET/.test(m))).toHaveLength(2);

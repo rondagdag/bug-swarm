@@ -56,8 +56,11 @@ export function parseDecision(json: unknown, available: readonly Action[]): Deci
   const threatRaw = (answers?.threat_level as { choice?: unknown } | undefined)?.choice;
   const threat = typeof threatRaw === "string" && (THREATS as readonly string[]).includes(threatRaw) ? (threatRaw as Threat) : undefined;
 
-  // Probabilities: keep only available actions, drop junk, renormalise so the bars sum to 1.
-  const raw = findScores(next);
+  return { pick, ...normaliseScores(findScores(next), pick, available), threat };
+}
+
+/** Probabilities: keep only available actions, drop junk, renormalise a copy so the bars sum to 1. */
+export function normaliseScores(raw: Partial<Record<Action, number>> | null, pick: Action, available: readonly Action[]): Pick<DecisionAnswer, "scores" | "scoresKind"> {
   const scores = zero();
   let sum = 0;
   if (raw) for (const a of available) {
@@ -66,10 +69,10 @@ export function parseDecision(json: unknown, available: readonly Action[]): Deci
   }
   if (sum > 0) {
     for (const a of ACTIONS) scores[a] /= sum;
-    return { pick, scores, scoresKind: "probs", threat };
+    return { scores, scoresKind: "probs" };
   }
   // No usable scores: one-hot on the pick, labelled "pick only" on the HUD.
   const oneHot = zero();
   oneHot[pick] = 1;
-  return { pick, scores: oneHot, scoresKind: "pickOnly", threat };
+  return { scores: oneHot, scoresKind: "pickOnly" };
 }

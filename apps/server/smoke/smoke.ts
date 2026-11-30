@@ -240,8 +240,13 @@ try {
     `tick logs: ${files.length} files, ${ticks.length} ticks, ${ticks.filter((l) => l.source === "decision").length} by Decision`);
   check(!JSON.stringify(lines).includes(FAKE_KEY) && !JSON.stringify(lines).includes(KEY), "tick logs hold no keys");
 
+  // A room disposed mid-round still closes its log with an end line (TEL-1).
+  presenter.send("presenter", { cmd: "start", brain: "rules" });
+  await sleep(600);
   for (const p of phones) await p.leave();
   await presenter.leave();
+  const lastLines = () => readdirSync(join(logDir, day)).flatMap((f) => readFileSync(join(logDir, day, f), "utf8").trim().split("\n").map((l) => JSON.parse(l)));
+  check(await until(() => lastLines().some((l) => l.type === "end" && l.disposed === true), 3000), "disposing a room mid-round ends its tick log");
 } catch (e) {
   console.error(e);
   failures++;

@@ -150,7 +150,8 @@ export class ArenaRoom extends Room {
 
   onDispose() {
     roomCodes.delete(this.state.roomCode);
-    this.log?.close();
+    if (this.world.phase === "playing") this.log?.end({ stopped: true, disposed: true, round: this.world.round });
+    else this.log?.close();
   }
 
   /** Join link details, sent only to the presenter (the token never goes into synced state). */
@@ -366,7 +367,7 @@ export class ArenaRoom extends Room {
   private decisionSummary() {
     const d = this.decision?.stats, fallbackShare = this.ticks ? this.fallbackTicks / this.ticks : 0;
     return {
-      decisionCalls: d?.calls ?? 0, decisionFailures: d?.failures ?? 0, decisionP50Ms: d?.pct(50) ?? null, decisionP95Ms: d?.pct(95) ?? null,
+      decisionCalls: d?.calls ?? 0, decisionFailures: d?.failures ?? 0, decisionPending: d?.pending ?? 0, decisionP50Ms: d?.pct(50) ?? null, decisionP95Ms: d?.pct(95) ?? null,
       fallbackShare: Math.round(fallbackShare * 1000) / 1000,
       valid: this.state.brain !== "decision" || fallbackShare <= MAX_FALLBACK_SHARE,
     };

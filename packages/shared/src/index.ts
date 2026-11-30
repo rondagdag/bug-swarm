@@ -150,6 +150,7 @@ export interface RoundResult {
   tokensTotal: number; tokensKept: number; keptPct: number; guardianWon: boolean;
   zaps: number; actionCounts: Record<Action, number>;
   decisionCalls: number; decisionFailures: number;
+  decisionPending: number; // calls unanswered at round end; not in failures or latency
   decisionP50Ms: number | null; decisionP95Ms: number | null;
   fallbackShare: number; valid: boolean;
   topThieves: { name: string; score: number }[];
