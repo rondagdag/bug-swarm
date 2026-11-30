@@ -16,6 +16,7 @@ export const Bug = schema({
   respawnAt: t.number().default(0),     // sim ms
   score: t.uint16().default(0),
   pingUntil: t.number().default(0),     // sim ms; projector pulses the bug until then
+  bot: t.boolean().default(false),      // bot teammate (SOLO-2): grey, no name, off the leaderboard
 }, "Bug");
 export type Bug = SchemaType<typeof Bug>;
 
@@ -61,7 +62,9 @@ export const ArenaState = schema({
   timeLeft: t.float32().default(0),
   tokensTotal: t.uint16().default(0),
   tokensStolen: t.uint16().default(0),
-  nBugs: t.uint16().default(0),
+  nBugs: t.uint16().default(0),         // bots included
+  nBots: t.uint16().default(0),
+  botTarget: t.uint8().default(0),      // SOLO-1: fill up to this many bugs
   locked: t.boolean().default(false),
   openJoin: t.boolean().default(false),
   budgetUsed: t.uint32().default(0),     // Decision calls this event (AI-12)

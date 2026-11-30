@@ -10,7 +10,7 @@ import { Room, ServerError, type Client } from "colyseus";
 import { StateView } from "@colyseus/schema";
 import { randomInt } from "node:crypto";
 import {
-  BUG_COLORS, BUG_SHAPES, RACKS, SIM_STEP_MS, randomBugName, zoneOf,
+  BOT_COLOR, BOT_TARGET_MAX, BUG_COLORS, BUG_SHAPES, RACKS, SIM_STEP_MS, randomBugName, starsFor, zoneOf,
   type BrainName, type PhoneStatus, type PresenterMsg, type RoundResult,
 } from "@bugswarm/shared";
 import { ArenaState, Bug, Guardian, Rack } from "./state.ts";
@@ -26,6 +26,10 @@ import { realtimeDecisionBrain, type RealtimeDecisionBrain } from "../brains/dec
 import { Breaker, CallBudget, shownState } from "../brains/decision/breaker.ts";
 import { dailyBudget, decisionClient } from "../brains/decision/runtime.ts";
 import { TickLog, Window } from "../log.ts";
+import { botContext, botStreams, greedy, type Policy } from "../sim/bots.ts";
+import { CloseCalls, botsWanted, policiesByRank, type CloseCallKind } from "./solo.ts";
+
+const BOT_TICK_MS = 100; // bots steer 10 times a second, like the bench (§10.2)
 
 type Role = "presenter" | "spectator" | "bug";
 interface Auth { role: Role }
@@ -62,7 +66,15 @@ export class ArenaRoom extends Room {
   private log!: TickLog;
   /** Sim step cost, for /metrics (NFR-2). */
   readonly stepMs = new Window();
-  private meta = new Map<string, BugMeta>();
+  private meta = new Map<string, BugMeta>(); // humans only
+  // Bot teammates (SOLO-1..4): driven by the bench's policies, each with its own random stream.
+  private bots = new Map<string, Policy>();
+  private botSeq = 0;
+  private botMemory = new Map<string, number>();
+  private botRng = botStreams(randomInt(2 ** 31), seededRng);
+  private botClock = 0;
+  // Close calls (SOLO-6), humans only.
+  private closeCalls = new CloseCalls();
   private nextIdentity = 0;
   /** Bumped when open join turns off, so tokens handed out by /api/join stop working. */
   private openJoinEpoch = 0;
@@ -79,12 +91,14 @@ export class ArenaRoom extends Room {
     this.state.assign({
       phase: "lobby", round: 0, brain: "", brainSource: "", scoresKind: "", optionSet: "v1",
       timeLeft: 0, tokensTotal: 0, tokensStolen: 0, nBugs: 0, locked: false, openJoin: false, roomCode: code,
+      botTarget: config.botTarget,
     });
     this.state.guardian = new Guardian({ xd: 0, zd: 40, action: "guard", threat: "low", breaker: "closed" });
     for (const r of RACKS) this.state.racks.push(new Rack({ id: r.id, xd: r.x * 10, zd: r.z * 10, tokens: 0, tokensStart: 0, firewalledUntil: 0 }));
 
     this.log = new TickLog(config.logDir, this.roomId);
     this.syncDecisionState();
+    this.rebalanceBots();
     this.setSimulationInterval((dt) => this.tick(dt), SIM_STEP_MS);
     this.clock.setInterval(() => this.sendStatus(), 1000 / STATUS_HZ);
     this.clock.setInterval(() => this.brainTick(), config.brainTickMs);
@@ -182,7 +196,67 @@ export class ArenaRoom extends Room {
     for (const viewer of this.clients) if (viewer.view && viewer !== client) viewer.view.add(bug);
     this.state.nBugs = this.state.bugs.size;
     this.meta.set(client.sessionId, { limiter: new RateLimiter(INPUT_PER_SECOND, this.world.now), rerolls: 0, pingReadyAt: 0, identity });
+    this.closeCalls.add(client.sessionId);
     client.send("you", { name: bug.name, color: bug.color, shape: bug.shape });
+    this.rebalanceBots(); // a human replaces a bot (SOLO-1)
+  }
+
+  // ---------- bot teammates (SOLO-1..4) ----------
+  /** Fill up to the target; each human replaces one bot. Bots leave first if they aren't carrying. */
+  private rebalanceBots() {
+    const want = botsWanted(this.state.botTarget, this.meta.size);
+    if (this.bots.size === want) return;
+    while (this.bots.size < want) this.addBot();
+    while (this.bots.size > want) {
+      const ids = [...this.bots.keys()];
+      const idle = ids.find((id) => !this.world.bugs.get(id)?.carrying) ?? ids[ids.length - 1];
+      this.removeBug(idle);
+    }
+    // The bench's mix for this many bots, whichever seats humans took (SOLO-3).
+    this.bots = policiesByRank(this.bots.keys());
+    this.state.nBots = this.bots.size;
+  }
+
+  private addBot() {
+    const index = this.botSeq++, id = `bot-${index}`;
+    const sim = addBug(this.world, id);
+    const bug = new Bug({
+      name: "bot", bot: true, color: BOT_COLOR, shape: BUG_SHAPES[index % BUG_SHAPES.length],
+      xd: Math.round(sim.x * 10), zd: Math.round(sim.z * 10), alive: sim.alive, carrying: false, channelPct: 0, respawnAt: sim.respawnAt, score: 0, pingUntil: 0,
+    });
+    this.state.bugs.set(id, bug);
+    for (const viewer of this.clients) viewer.view?.add(bug);
+    this.bots.set(id, greedy); // rebalanceBots hands out the mix
+    this.state.nBugs = this.state.bugs.size;
+  }
+
+  /** Steer every bot, 10 times a second while a round is on; they stand still otherwise. */
+  private driveBots(dtMs: number) {
+    if (!this.bots.size) return;
+    if (this.world.phase !== "playing") {
+      for (const id of this.bots.keys()) setInput(this.world, id, 0, 0, false);
+      return;
+    }
+    this.botClock += dtMs;
+    if (this.botClock < BOT_TICK_MS) return;
+    this.botClock = 0;
+    const ctx = botContext(this.world, this.botRng, this.botMemory);
+    for (const [id, policy] of this.bots) {
+      const b = this.world.bugs.get(id);
+      if (!b) continue;
+      const i = policy(this.world, b, ctx);
+      setInput(this.world, id, i.dx, i.dz, i.dash);
+    }
+  }
+
+  /** Close calls (SOLO-6): +1 personal point and a flash on the phone, never team tokens. */
+  private awardCloseCalls(ids: string[], kind: CloseCallKind) {
+    for (const id of ids) {
+      const b = this.world.bugs.get(id);
+      if (!b) continue;
+      b.score += 1;
+      this.clients.find((c) => c.sessionId === id)?.send("closeCall", { kind });
+    }
   }
 
   /** 8 colors x 4 shapes = 32 identities, assigned round-robin so neighbours differ (NFR-7). */
@@ -195,8 +269,13 @@ export class ArenaRoom extends Room {
     if (!this.state.bugs.has(id)) return;
     this.state.bugs.delete(id);
     simRemoveBug(this.world, id); // a carrier's token goes back to a rack
-    this.meta.delete(id);
+    const wasHuman = this.meta.delete(id);
+    this.closeCalls.remove(id);
+    this.bots.delete(id);
+    this.botMemory.delete(id);
     this.state.nBugs = this.state.bugs.size;
+    this.state.nBots = this.bots.size;
+    if (wasHuman) this.rebalanceBots(); // a bot takes the seat back
   }
 
   private onInput(client: Client, msg: unknown) {
@@ -240,6 +319,13 @@ export class ArenaRoom extends Room {
       // AI-13: demo the fallback on stage. Takes effect on the next brain tick.
       case "forceOffline": this.breaker.forced = !this.breaker.forced; this.syncDecisionState(); break;
       case "raiseBudget": this.eventBudget.raise(BUDGET_STEP); this.syncDecisionState(); break;
+      case "botTarget": {
+        const n = Number((msg as { n?: unknown }).n);
+        if (!Number.isInteger(n)) break;
+        this.state.botTarget = Math.min(BOT_TARGET_MAX, Math.max(0, n));
+        this.rebalanceBots();
+        break;
+      }
       default: break; // approve / reject arrive with the coach (Phase 6)
     }
     client.send("lobby", this.lobbyInfo());
@@ -251,6 +337,7 @@ export class ArenaRoom extends Room {
     const name: BrainName = brain === "random" || brain === "rules" || brain === "decision" || brain === "guard" ? brain : "rules";
     const seed = randomInt(2 ** 31);
     startRound(this.world, { seconds: config.roundSeconds, seed });
+    this.closeCalls.newRound(); // everyone respawned far from the Guardian: no free escape on tick 1 (SOLO-6)
     // Random gets its own stream so its choices don't disturb spawn positions (paired seeds, BENCH-2).
     this.decision = null;
     if (name === "random") this.brain = randomBrain(seededRng((seed ^ 0x85ebca6b) >>> 0));
@@ -266,7 +353,7 @@ export class ArenaRoom extends Room {
     this.state.brain = name;
     this.state.optionSet = this.decision ? decisionClient()!.optionSetId : "v1";
     this.ticks = 0; this.fallbackTicks = 0;
-    this.log.start(this.world.round, { brain: name, optionSet: this.state.optionSet, n: this.world.bugs.size, seed, brainTickMs: config.brainTickMs, breaker: this.state.guardian.breaker });
+    this.log.start(this.world.round, { brain: name, optionSet: this.state.optionSet, n: this.world.bugs.size, bots: this.bots.size, seed, brainTickMs: config.brainTickMs, breaker: this.state.guardian.breaker });
     this.brainTick();
     this.syncState();
   }
@@ -296,6 +383,7 @@ export class ArenaRoom extends Room {
     if (result instanceof Promise) return; // only the bench uses waiting (lockstep) brains
     this.state.guardian.available = view.available_actions.join(",");
     this.applyBrainResult(result);
+    this.awardCloseCalls(this.closeCalls.dodges(this.world), "shockwave"); // judged where everyone stood at the blast
     this.ticks++;
     if (result.source === "fallback") this.fallbackTicks++;
     // AI-14: every tick, with what the brain saw and what it did.
@@ -350,7 +438,12 @@ export class ArenaRoom extends Room {
       tokensTotal: sum.tokensTotal, tokensKept: sum.tokensKept, keptPct: sum.keptPct, guardianWon: sum.guardianWon,
       zaps: sum.zaps, actionCounts: sum.actionCounts,
       ...this.decisionSummary(),
-      topThieves: sum.thieves.map((t) => ({ name: name(t.id), score: t.score })),
+      // Humans only (SOLO-2): bots' steals count for the team, but never on the leaderboard.
+      // The sim's top 5 can be all bots, so rank the humans here.
+      topThieves: [...this.meta.keys()].map((id) => ({ id, score: this.world.bugs.get(id)?.roundScore ?? 0 }))
+        .filter((t) => t.score > 0).sort((a, b) => b.score - a.score).slice(0, 5)
+        .map((t) => ({ name: name(t.id), score: t.score, stars: starsFor(t.score) })),
+      bots: this.bots.size,
     };
     this.results.push(result);
     this.log.end({ result });
@@ -358,7 +451,7 @@ export class ArenaRoom extends Room {
     for (const c of this.clients) {
       const sim = this.world.bugs.get(c.sessionId);
       // `at` (sim ms) lets the phone tell this apart from a stale "playing" status still in flight.
-      if (sim) c.send("roundEnd", { guardianWon: result.guardianWon, keptPct: result.keptPct, yourTokens: sim.roundScore, at: this.world.now });
+      if (sim) c.send("roundEnd", { guardianWon: result.guardianWon, keptPct: result.keptPct, yourTokens: sim.roundScore, stars: starsFor(sim.roundScore), at: this.world.now });
       else c.send("roundResult", { ...result, history: this.results.slice(0, -1) });
     }
   }
@@ -376,8 +469,10 @@ export class ArenaRoom extends Room {
   // ---------- loop ----------
   private tick(dtMs: number) {
     const t0 = performance.now();
+    this.driveBots(dtMs);
     const summary = step(this.world, dtMs);
     this.stepMs.push(performance.now() - t0);
+    if (this.world.phase === "playing") this.awardCloseCalls(this.closeCalls.escapes(this.world), "zap");
     this.syncState();
     if (summary) this.onRoundEnd(summary);
   }
@@ -435,6 +530,11 @@ export class ArenaRoom extends Room {
         alive: bug.alive, entering: sim.entering, respawnAt: bug.respawnAt, carrying: bug.carrying, channelPct: bug.channelPct,
         dashReadyAt: sim.dashReadyAt, score: bug.score, phase: this.state.phase, timeLeft: this.state.timeLeft,
         nearRack: zone.startsWith("rack_") ? zone : null,
+        // Danger sense and personal goal (SOLO-5, SOLO-7).
+        gAction: this.world.guardian.action,
+        gDist: Math.round(Math.hypot(sim.x - this.world.guardian.x, sim.z - this.world.guardian.z) * 10) / 10,
+        dangerM: Math.round((this.world.balance.zapRadius + 2) * 10) / 10,
+        roundTokens: sim.roundScore,
       };
       client.send("status", { ...status, now: this.world.now });
     }

@@ -8,7 +8,7 @@
       :root { --ink: #f4f4f5; --quiet: #a1a1aa; --panel: rgba(9, 9, 11, 0.78); --accent: #56b4e9; --warn: #e69f00; }
       html, body { margin: 0; height: 100%; background: #0b0d12; color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
       canvas { width: 100vw; height: 100vh; display: block; outline: none; }
-      .hud { position: fixed; pointer-events: none; }
+      .hud { position: fixed; pointer-events: none; z-index: 2; }
       .panel { background: var(--panel); border-radius: 14px; padding: 16px 22px; backdrop-filter: blur(6px); }
       #top { top: 20px; left: 24px; font-size: 28px; line-height: 1.35; }
       #top b { font-size: 34px; }
@@ -21,7 +21,8 @@
       #presenter kbd { display: inline-block; min-width: 22px; text-align: center; border: 1px solid #52525b; border-radius: 5px; padding: 0 5px; margin-right: 6px; }
       #notice { inset: 0; display: none; align-items: center; justify-content: center; font-size: 30px; text-align: center; }
       #notice .panel { max-width: 760px; }
-      .label { position: fixed; transform: translate(-50%, -140%); font-size: 22px; font-weight: 700; padding: 4px 10px; border-radius: 8px; background: rgba(0,0,0,0.75); white-space: nowrap; pointer-events: none; }
+      /* World labels sit under the HUD panels, so a tag can never cover a number. */
+      .label { position: fixed; z-index: 1; transform: translate(-50%, -140%); font-size: 22px; font-weight: 700; padding: 4px 10px; border-radius: 8px; background: rgba(0,0,0,0.75); white-space: nowrap; pointer-events: none; }
       .badge { display: inline-block; padding: 2px 10px; border-radius: 6px; font-size: 20px; font-weight: 700; background: #27272a; }
       .badge.warn { background: var(--warn); color: #111; }
       .label.tag { transform: translate(-50%, -120%); font-size: 18px; padding: 2px 8px; }
@@ -76,6 +77,7 @@
       <div>Decision: <span id="pDecision">…</span></div>
       <div><kbd>O</kbd>Force offline: <span id="pOffline">off</span></div>
       <div><kbd>B</kbd>Raise budget +1,000: <span id="pBudget">0 / 0</span> calls</div>
+      <div><kbd>[</kbd><kbd>]</kbd>Bot teammates: <span id="pBots">…</span></div>
     </div>
     <div id="brainPanel" class="hud panel" aria-label="Guardian's options this tick">
       <div class="head"><b>Guardian's options</b><span class="kind" id="scoresKind"></span></div>

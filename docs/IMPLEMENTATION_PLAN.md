@@ -1,10 +1,23 @@
 # Bug Swarm vs. the Guardian — Implementation Plan
 
-Status: **draft v0.2** · Builds against [SPEC.md](./SPEC.md) v0.2 · Targets: article freeze **Jan 2**, article published **Jan 6**, Plano beta **~Jan 14, 2027**
+Status: **draft v0.3** · Builds against [SPEC.md](./SPEC.md) v0.4 · Last updated: 2026-11-29 · Targets: article freeze **Jan 2**, article published **Jan 6**, Plano beta **~Jan 14, 2027**
 
 Changes from v0.1: Phase 0 now also gates on decision **quality** and cost. The sim core and headless bench come early. A balance-tuning step is added. Cloud deployment moves to Phase 1. The repo-public security gate moves before the article. A 2-day buffer is added.
 
 ---
+
+## Progress (as of 2026-11-29)
+
+Phases 1–4 are merged, well ahead of the target dates; Phase 4.5 is in review. Two items still need Ron.
+
+| Phase | Status | Where |
+|---|---|---|
+| 0. Spike | Quality 14/15 ✅. Raw response sample still to save (issue #4) | `tools/latency-test` |
+| 1–2. Skeleton, sim core, gameplay | Merged | PRs to #49 |
+| 3. Brains + balance | Merged. Rules wins 43 / 57 / 45% at N = 20 / 100 / 300 | PR #50 |
+| 4. Decision | Merged, tested against a local fake. **Needs one live Azure round** (DoD) | PR #52 |
+| 4.5 Small-crowd play | In review: CI green, independent and Copilot reviews done | PR #53 |
+| 5–7 | Not started | |
 
 ## Overview
 
@@ -15,6 +28,7 @@ Changes from v0.1: Phase 0 now also gates on decision **quality** and cost. The 
 | 2. Sim core + gameplay | Dec 9 – Dec 15 | Pure sim with tokens, channels, zaps, rounds; headless runner |
 | 3. Brains + balance | Dec 16 – Dec 22 | Random + Rules, presenter panel, balance sweep meets BAL-5 |
 | 4. Decision | Dec 23 – Dec 29 | Decision brain (realtime + lockstep), breaker, budgets (holiday week: small, well-defined tasks) |
+| 4.5 Small-crowd play | added Nov 29 | Bot teammates fill rooms to 20; danger sense, close calls, star goal, spotlight |
 | 5. Benchmark + article | Dec 30 – Jan 2 | Benchmark CSV + summary; security gate; **article freeze Jan 2** |
 | 6. Coach + polish | Jan 3 – Jan 9 | Coach with approvals, replay view, sound, accessibility; **article + repo public Jan 6** |
 | 7. Beta prep | Jan 10 – Jan 12 | Rehearsal on cloud with real phones, backup video, checklist |
@@ -131,6 +145,22 @@ Holiday week: keep tasks small and independent.
 
 **DoD:** a Decision round runs live in the cloud; force offline flips to FALLBACK within 1 tick; lockstep runs headless.
 **Tests:** breaker state machine; budget caps; staleness by snapshot age; parser (probs, pick-only, invalid pick).
+
+---
+
+## Phase 4.5 — Small-crowd play (SOLO-1..8)
+
+Added after a playtest: with 1–2 players every Rules threshold except hunt is out of reach, so the Guardian only hunted (bench: 100% hunt at N = 2).
+
+**Tasks**
+1. Bot teammates fill the room to `BOT_TARGET` (20); each human replaces a bot; presenter `[` / `]`.
+2. Bots run the bench's `mixed` policies, moved into the sim core; bots stay off the leaderboard.
+3. Phone: danger sense, close calls (+1, 3 s cooldown, max 5 per round), star goal 2 / 4 / 6.
+4. Projector: spotlight for 1–3 humans, "1 player + 19 bots", stars on the leaderboard.
+
+**DoD:** one human sees all five moves in a 90 s round (met: hunt 26, guard 87, shockwave 5, firewall 7, reboot 56); no change to the sim rules, brains, balance or bench (confirm run reproduces exactly).
+**Tests:** `solo.test.ts`; smoke section 8; `tools/e2e/solo.py`.
+**Follow-up:** humans can spawn under the bottom-left HUD panel at 1600×900; fix the spawn line or camera before Plano.
 
 ---
 

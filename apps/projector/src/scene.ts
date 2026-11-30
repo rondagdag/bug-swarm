@@ -12,7 +12,8 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { ARENA_HALF, EXIT, RACKS } from "@bugswarm/shared";
+import "@babylonjs/core/Rendering/outlineRenderer"; // side effect: enables mesh.renderOutline (spotlight, SOLO-8)
+import { ARENA_HALF, EXIT, RACKS, SPOTLIGHT_MAX_HUMANS } from "@bugswarm/shared";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
 interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string }
@@ -118,6 +119,10 @@ export function createScene(canvas: HTMLCanvasElement) {
   function sync(state: any, dtSec: number, nowMs: number) {
     const seen = new Set<string>();
     const ease = 1 - Math.exp(-dtSec * 14);
+    // Spotlight (SOLO-8): with only a few humans among bots, outline them and keep their names up.
+    let humans = 0;
+    state?.bugs?.forEach((b: any) => { if (!b.bot) humans++; });
+    const spotlight = humans > 0 && humans <= SPOTLIGHT_MAX_HUMANS && humans < (state?.bugs?.size ?? 0);
     state?.bugs?.forEach((bug: any, id: string) => {
       seen.add(id);
       let v = views.get(id);
@@ -154,9 +159,16 @@ export function createScene(canvas: HTMLCanvasElement) {
       // Ping (NET-9): a changed pingUntil means "show me" for 1.5 s.
       if (bug.pingUntil !== v.lastPing) { v.lastPing = bug.pingUntil; v.pulseUntil = nowMs + 1500; }
       const pulsing = nowMs < v.pulseUntil;
-      const s = pulsing ? 1.6 + 0.5 * Math.sin(nowMs / 70) : 1;
+      const base = bug.bot ? 0.75 : 1; // bots: grey and smaller (SOLO-2)
+      const s = pulsing ? 1.6 + 0.5 * Math.sin(nowMs / 70) : base;
       v.mesh.scaling.setAll(s);
-      if (pulsing) {
+      const lit = spotlight && !bug.bot && bug.alive !== false;
+      if (v.mesh.renderOutline !== lit) {
+        v.mesh.renderOutline = lit;
+        v.mesh.outlineColor = Color3.White();
+        v.mesh.outlineWidth = 0.08;
+      }
+      if (pulsing || lit) {
         if (!v.label) { v.label = document.createElement("div"); v.label.className = "label"; document.body.appendChild(v.label); }
         v.label.textContent = v.name;
         v.label.style.color = bug.color;

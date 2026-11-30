@@ -1,4 +1,5 @@
 /** Server configuration from env (SPEC §12). */
+import { BOT_TARGET_DEFAULT, BOT_TARGET_MAX } from "@bugswarm/shared";
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : d);
 
 export const config = {
@@ -23,6 +24,8 @@ export const config = {
   azureApiKey: process.env.AZURE_API_KEY ?? "",
   askThreat: process.env.DECISION_ASK_THREAT === "true",
   eventCallCap: num(process.env.EVENT_CALL_CAP, 5000),
+  /** Bot teammates fill the room up to this many bugs (SOLO-1). 0 = no bots. */
+  botTarget: Math.min(BOT_TARGET_MAX, Math.max(0, num(process.env.BOT_TARGET, BOT_TARGET_DEFAULT))),
   dailyCallCap: num(process.env.DAILY_CALL_CAP, 20000),
   /** Where tick logs go (TEL-1/2). Empty = no logs. */
   logDir: process.env.LOG_DIR ?? "logs",

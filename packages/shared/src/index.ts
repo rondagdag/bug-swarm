@@ -138,12 +138,27 @@ export interface InputMsg { dx: number; dz: number; dash?: boolean }
 
 export type PresenterMsg =
   | { cmd: "start"; brain: BrainName }
+  | { cmd: "botTarget"; n: number }
   | { cmd: "stop" | "forceOffline" | "lock" | "openJoin" | "approve" | "reject" | "raiseBudget" | "reset" };
 
 export interface PhoneStatus {
   alive: boolean; entering?: boolean; respawnAt: number; carrying: boolean; channelPct: number;
   dashReadyAt: number; score: number; phase: string; timeLeft: number; nearRack: string | null;
+  /** Danger sense (SOLO-5): the Guardian's move and distance; vibrate inside `dangerM`. */
+  gAction?: Action; gDist?: number; dangerM?: number;
+  /** Tokens you stole this round, for the personal goal (SOLO-7). */
+  roundTokens?: number;
 }
+
+/** Bot teammates (SOLO-1): fill the room up to this many bugs; each human replaces a bot. */
+export const BOT_TARGET_DEFAULT = 20;
+export const BOT_TARGET_MAX = 100;
+export const BOT_COLOR = "#8a8f98";
+/** Personal goal (SOLO-7): tokens stolen in a round for 1, 2 and 3 stars. */
+export const STAR_GOALS = [2, 4, 6] as const;
+export const starsFor = (tokens: number) => STAR_GOALS.filter((g) => tokens >= g).length;
+/** Spotlight (SOLO-8): outline and name-tag humans when this few are playing. */
+export const SPOTLIGHT_MAX_HUMANS = 3;
 
 export interface RoundResult {
   round: number; brain: BrainName; optionSet: string; n: number; seed: number;
@@ -153,7 +168,9 @@ export interface RoundResult {
   decisionPending: number; // calls unanswered at round end; not in failures or latency
   decisionP50Ms: number | null; decisionP95Ms: number | null;
   fallbackShare: number; valid: boolean;
-  topThieves: { name: string; score: number }[];
+  /** Bot teammates in this round (SOLO-1). `n` counts bots and humans. */
+  bots: number;
+  topThieves: { name: string; score: number; stars: number }[];
 }
 
 export interface CoachProposal { kind: "criteria" | "instructions"; action?: Action; before: string; after: string }
