@@ -207,11 +207,11 @@ describe("Guardian actions (G-11..G-15, §4.4)", () => {
     w.guardian.x = 0; w.guardian.z = 0;
     for (const id of ["b0", "b1", "b2"]) place(w, id, RACKS[2].x, RACKS[2].z - 2);
     setGuardianAction(w, "guard");
-    for (let i = 0; i < 60; i++) step(w, 50);
+    for (let i = 0; i < 100; i++) step(w, 50);
     expect(Math.hypot(w.guardian.x - RACKS[2].x, w.guardian.z - (RACKS[2].z - 2))).toBeLessThan(0.5);
     for (const id of ["b0", "b1", "b2", "b3"]) place(w, id, -5, -15);
     setGuardianAction(w, "hunt");
-    for (let i = 0; i < 100; i++) step(w, 50);
+    for (let i = 0; i < 160; i++) step(w, 50);
     expect(Math.hypot(w.guardian.x + 5, w.guardian.z + 15)).toBeLessThan(0.5);
   });
   it("counts the actions chosen for the round summary", () => {

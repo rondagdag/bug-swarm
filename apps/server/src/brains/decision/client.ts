@@ -1,0 +1,133 @@
+/**
+ * Microsoft Decision client (SPEC AI-6, AI-7, AI-10).
+ * One method: send a GuardianView, get a parsed answer or a DecisionError. No retries here:
+ * the realtime brain and the breaker decide what a failure means.
+ */
+import { OPTION_SET_V1, type GuardianView, type OptionSet } from "@bugswarm/shared";
+import { parseDecision, ParseError, type DecisionAnswer } from "./parse.ts";
+
+export interface DecisionClientOpts {
+  endpoint: string;
+  deployment: string;
+  /** Local and rehearsal. When empty, Entra ID (managed identity in Azure, az login locally). */
+  apiKey?: string;
+  /** Derived as 0.9 × brain tick (AI-10). */
+  timeoutMs: number;
+  optionSet?: OptionSet;
+  askThreat?: boolean;
+  /** Injected in tests. */
+  fetchImpl?: typeof fetch;
+  tokenProvider?: () => Promise<{ token: string; expiresOnTimestamp: number }>;
+}
+
+export type FailureKind = "timeout" | "http" | "network" | "parse" | "auth";
+export class DecisionError extends Error {
+  constructor(public kind: FailureKind, message: string, public status?: number) {
+    super(message); this.name = "DecisionError";
+  }
+}
+
+export interface DecisionClient {
+  readonly optionSetId: string;
+  call(view: GuardianView): Promise<DecisionAnswer & { ms: number }>;
+}
+
+const THREAT_QUESTION = {
+  type: "choice",
+  instructions: "How dangerous is the situation for the racks right now?",
+  criteria: { low: "Racks are safe; few attackers", medium: "Some pressure on one rack", high: "Tokens are leaving fast or a rack is nearly empty" },
+};
+
+/** Request body. Only available actions become criteria, so Decision can't pick a blocked move (AI-6). */
+export function buildRequest(view: GuardianView, deployment: string, set: OptionSet = OPTION_SET_V1, askThreat = false) {
+  const criteria = Object.fromEntries(view.available_actions.map((a) => [a, set.criteria[a]]));
+  const questions: Record<string, unknown> = { next_move: { type: "choice", instructions: set.instructions, criteria } };
+  if (askThreat) questions.threat_level = THREAT_QUESTION;
+  return { model: deployment, state: view, questions };
+}
+
+/**
+ * Entra ID token, cached until 60 s before expiry (AI-7). One fetch at a time: a call that times out
+ * while the credential is still working leaves the fetch running, and the next call joins it.
+ */
+function entraTokens(provider?: DecisionClientOpts["tokenProvider"]) {
+  let cache: { token: string; expiresOnTimestamp: number } | null = null;
+  let pending: Promise<{ token: string; expiresOnTimestamp: number }> | null = null;
+  const get = provider ?? (async () => {
+    const { DefaultAzureCredential } = await import("@azure/identity");
+    const t = await new DefaultAzureCredential().getToken("https://cognitiveservices.azure.com/.default");
+    if (!t) throw new Error("no token");
+    return t;
+  });
+  return async () => {
+    if (!cache || cache.expiresOnTimestamp - Date.now() < 60_000) {
+      pending ??= get().finally(() => { pending = null; });
+      cache = await pending;
+    }
+    return cache.token;
+  };
+}
+
+/** Rejects when the call's deadline passes, so a slow step (e.g. the credential) can't outlive AI-10's timeout. */
+function untilAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(new Error("aborted"));
+    else signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+  });
+}
+
+export function createDecisionClient(o: DecisionClientOpts): DecisionClient {
+  const url = `${o.endpoint.replace(/\/+$/, "")}/providers/microsoft/v1/systemone`;
+  const doFetch = o.fetchImpl ?? fetch;
+  const set = o.optionSet ?? OPTION_SET_V1;
+  const token = o.apiKey ? null : entraTokens(o.tokenProvider);
+
+  return {
+    optionSetId: set.id,
+    async call(view) {
+      const t0 = performance.now();
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), o.timeoutMs);
+      try {
+        let auth: Record<string, string>;
+        try {
+          // AI-10: the timeout covers the token too. A hung credential would otherwise hold the room's
+          // one-call gate forever without a single failure reaching the breaker.
+          auth = o.apiKey ? { "api-key": o.apiKey } : { Authorization: `Bearer ${await Promise.race([token!(), untilAborted(ctrl.signal)])}` };
+        } catch (e) {
+          if (ctrl.signal.aborted) throw new DecisionError("timeout", `no Entra ID token within ${o.timeoutMs} ms`);
+          throw new DecisionError("auth", `could not get an Entra ID token: ${(e as Error).message}`);
+        }
+        let res: Response;
+        try {
+          res = await doFetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json", ...auth },
+            body: JSON.stringify(buildRequest(view, o.deployment, set, o.askThreat)),
+            signal: ctrl.signal,
+          });
+        } catch (e) {
+          if (ctrl.signal.aborted) throw new DecisionError("timeout", `no answer within ${o.timeoutMs} ms`);
+          throw new DecisionError("network", (e as Error).message);
+        }
+        // Never echo the body into logs: it can carry request details. Status is enough.
+        if (!res.ok) {
+          // Unread bodies pin the keep-alive socket until GC (undici); drop it.
+          res.body?.cancel().catch(() => {});
+          throw new DecisionError("http", `HTTP ${res.status}`, res.status);
+        }
+        let json: unknown;
+        try { json = await res.json(); }
+        catch { throw new DecisionError(ctrl.signal.aborted ? "timeout" : "parse", ctrl.signal.aborted ? `no answer within ${o.timeoutMs} ms` : "response is not JSON"); }
+        try {
+          return { ...parseDecision(json, view.available_actions), ms: performance.now() - t0 };
+        } catch (e) {
+          if (e instanceof ParseError) throw new DecisionError("parse", e.message);
+          throw e;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}

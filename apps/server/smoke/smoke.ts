@@ -5,11 +5,16 @@
  *  2. phones never receive world state (NET-6); the projector does
  *  3. input moves bugs; NaN input is ignored
  *  4. per-phone downstream bytes stay small (NFR-3)
+ *  5. Decision against a local fake: live round, force offline, budget, breaker, /metrics, tick log (Phase 4)
  *
  * Run: npm run smoke   (env: BOTS=50 to change the crowd size)
  */
 import { spawn } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client, type Room } from "@colyseus/sdk";
+import { startFakeDecision } from "../../../tools/fake-decision/server.ts";
 
 const PORT = 2599;
 const BOTS = Number(process.env.BOTS ?? 30);
@@ -19,8 +24,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
 const check = (ok: boolean, label: string) => { console.log(`${ok ? "PASS" : "FAIL"}  ${label}`); if (!ok) failures++; };
 
+const FAKE_PORT = 2598, FAKE_KEY = "fake-decision-key";
+const fake = await startFakeDecision(FAKE_PORT, { latencyMs: 100, apiKey: FAKE_KEY });
+const logDir = mkdtempSync(join(tmpdir(), "bugswarm-logs-"));
 const server = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
-  env: { ...process.env, PORT: String(PORT), ADMIN_KEY: KEY, JOIN_SECRET: SECRET, PHONE_URL: "http://phones.test", ROUND_SECONDS: "4" },
+  env: {
+    ...process.env, PORT: String(PORT), ADMIN_KEY: KEY, JOIN_SECRET: SECRET, PHONE_URL: "http://phones.test", ROUND_SECONDS: "4",
+    AZURE_ENDPOINT: `http://localhost:${FAKE_PORT}`, DEPLOYMENT_NAME: "fake", AZURE_API_KEY: FAKE_KEY, LOG_DIR: logDir,
+  },
   stdio: ["ignore", "pipe", "pipe"],
 });
 server.stderr.on("data", (d) => process.env.DEBUG && process.stderr.write(d));
@@ -151,7 +162,7 @@ try {
     `projector gets the round result (kept ${results[0]?.keptPct}%, guardian ${results[0]?.guardianWon ? "won" : "lost"})`);
   check(roundEnds.length === phones.length, `every phone gets its round end (${roundEnds.length}/${phones.length})`);
   // Brain wiring (AI-1..AI-4): each key's brain really plays, and the badge says which.
-  for (const [brain, source, kind] of [["random", "random", "uniform"], ["rules", "rules", "pickOnly"], ["decision", "fallback", "pickOnly"], ["guard", "guard", "pickOnly"]]) {
+  for (const [brain, source, kind] of [["random", "random", "uniform"], ["rules", "rules", "pickOnly"], ["guard", "guard", "pickOnly"]]) {
     presenter.send("presenter", { cmd: "stop" });
     await sleep(200);
     presenter.send("presenter", { cmd: "start", brain });
@@ -167,13 +178,81 @@ try {
   await sleep(300);
   check(projState.phase === "lobby" && results.length === 1, "stop returns to the lobby without a result");
 
+  // 7. Decision (Phase 4), against the local fake. Order matters: the breaker test goes last (it stays open 10 s).
+  const until = async (ok: () => boolean, ms: number) => { for (let t = 0; t < ms && !ok(); t += 50) await sleep(50); return ok(); };
+  presenter.send("presenter", { cmd: "start", brain: "decision" });
+  const live = await until(() => projState.brainSource === "decision", 1500);
+  check(live && projState.scoresKind === "probs" && projState.guardian.decisionMs > 0 && projState.guardian.breaker === "closed",
+    `Decision plays live: source ${projState.brainSource}, ${projState.scoresKind}, ${projState.guardian.decisionMs} ms, breaker ${projState.guardian.breaker}`);
+  check(projState.guardian.available.split(",").includes(projState.guardian.pick), `Decision's pick (${projState.guardian.pick}) is an available move`);
+
+  presenter.send("presenter", { cmd: "forceOffline" });
+  const offAt = Date.now();
+  const flipped = await until(() => projState.brainSource === "fallback" && projState.guardian.breaker === "forced", 1500);
+  const flipMs = Date.now() - offAt;
+  check(flipped && flipMs <= 650, `force offline flips to FALLBACK within one tick (${flipMs} ms)`);
+  const callsWhileOffline = fake.calls();
+  await sleep(1100);
+  check(fake.calls() <= callsWhileOffline + 1, `no Decision calls while offline (${fake.calls() - callsWhileOffline} new; one may have been in flight)`);
+  presenter.send("presenter", { cmd: "forceOffline" });
+  check(await until(() => projState.brainSource === "decision", 1500), "toggling offline again brings Decision back");
+
+  const capBefore = projState.budgetCap;
+  presenter.send("presenter", { cmd: "raiseBudget" });
+  check(await until(() => projState.budgetCap === capBefore + 1000, 1000) && projState.budgetUsed > 0, `B raises the event budget (${capBefore} → ${projState.budgetCap}, ${projState.budgetUsed} used)`);
+
+  presenter.send("presenter", { cmd: "stop" });
+  await sleep(200);
+  presenter.send("presenter", { cmd: "start", brain: "decision" });
+  await until(() => results.length === 2, 6000);
+  const dr = results[1];
+  // The first tick always falls back (its call is still out), so a 4 s round can't meet the 5% rule; a 90 s round does.
+  check(dr?.brain === "decision" && dr.decisionCalls > 0 && typeof dr.decisionP50Ms === "number" && dr.fallbackShare <= 0.2 && dr.decisionFailures === 0,
+    `Decision round result: ${dr?.decisionCalls} calls, p50 ${dr?.decisionP50Ms} ms, fallback ${Math.round((dr?.fallbackShare ?? 1) * 100)}%, valid ${dr?.valid}`);
+
+  // Breaker: every call fails -> open after 5 failures (AI-11).
+  fake.opts.failRate = 1;
+  presenter.send("presenter", { cmd: "start", brain: "decision" });
+  const opened = await until(() => projState.guardian.breaker === "open", 3800);
+  check(opened && projState.brainSource === "fallback", `5 failures open the breaker and the round plays on as FALLBACK (breaker ${projState.guardian.breaker})`);
+  fake.opts.failRate = 0;
+
+  // /metrics (NFR-2): presenter key only.
+  check((await fetch(`${url}/metrics`)).status === 401, "/metrics needs the presenter key");
+  const m = await (await fetch(`${url}/metrics`, { headers: { authorization: `Bearer ${KEY}` } })).json();
+  const room0 = m.rooms?.[0];
+  check(m.decision?.configured === true && room0?.decision?.calls > 0 && room0?.decision?.failures >= 5 && typeof room0?.simStepMs?.p95 === "number",
+    `/metrics: ${room0?.decision?.calls} calls, ${room0?.decision?.failures} failures, breaker ${room0?.decision?.breaker}, sim step p95 ${room0?.simStepMs?.p95} ms`);
+  // Wrong keys are rate-limited per IP, so /metrics isn't a fast presenter-key oracle. Runs last: it locks this IP out.
+  let lastStatus = 0;
+  for (let i = 0; i < 20; i++) lastStatus = (await fetch(`${url}/metrics`, { headers: { authorization: "Bearer guess" } })).status;
+  check(lastStatus === 429, `/metrics locks out repeated wrong keys (status ${lastStatus})`);
+
+  // Tick log (TEL-1): start, ticks with the view and source, end.
+  presenter.send("presenter", { cmd: "stop" });
+  await sleep(300);
+  const day = readdirSync(logDir)[0];
+  const files = day ? readdirSync(join(logDir, day)) : [];
+  const lines = files.flatMap((f) => readFileSync(join(logDir, day, f), "utf8").trim().split("\n").map((l) => JSON.parse(l)));
+  const ticks = lines.filter((l) => l.type === "tick");
+  check(files.length >= 1 && lines.some((l) => l.type === "start") && lines.some((l) => l.type === "end")
+    && ticks.some((l) => l.source === "decision" && l.view?.available_actions) && ticks.every((l) => typeof l.breaker === "string"),
+    `tick logs: ${files.length} files, ${ticks.length} ticks, ${ticks.filter((l) => l.source === "decision").length} by Decision`);
+  check(!JSON.stringify(lines).includes(FAKE_KEY) && !JSON.stringify(lines).includes(KEY), "tick logs hold no keys");
+
+  // A room disposed mid-round still closes its log with an end line (TEL-1).
+  presenter.send("presenter", { cmd: "start", brain: "rules" });
+  await sleep(600);
   for (const p of phones) await p.leave();
   await presenter.leave();
+  const lastLines = () => readdirSync(join(logDir, day)).flatMap((f) => readFileSync(join(logDir, day, f), "utf8").trim().split("\n").map((l) => JSON.parse(l)));
+  check(await until(() => lastLines().some((l) => l.type === "end" && l.disposed === true), 3000), "disposing a room mid-round ends its tick log");
 } catch (e) {
   console.error(e);
   failures++;
 } finally {
   server.kill();
+  fake.server.close();
 }
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll smoke checks passed");
 process.exit(failures ? 1 : 0);

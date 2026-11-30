@@ -22,6 +22,10 @@ import {
 } from "../sim/world.ts";
 import { decisionStandIn, randomBrain, rulesBrain, guardBrain, type Brain, type BrainResult } from "../brains/brain.ts";
 import { buildGuardianView } from "../brains/view.ts";
+import { realtimeDecisionBrain, type RealtimeDecisionBrain } from "../brains/decision/brain.ts";
+import { Breaker, CallBudget, shownState } from "../brains/decision/breaker.ts";
+import { dailyBudget, decisionClient } from "../brains/decision/runtime.ts";
+import { TickLog, Window } from "../log.ts";
 
 type Role = "presenter" | "spectator" | "bug";
 interface Auth { role: Role }
@@ -34,6 +38,8 @@ const PING_COOLDOWN_MS = 5000;
 const MAX_REROLLS = 5;
 const MAX_HISTORY = 20; // rounds kept for the results card / coach history
 const MAX_SPECTATORS = 8; // of the 10 extra seats; the rest stay free for the presenter
+const BUDGET_STEP = 1000; // presenter "B": raise the event budget (PJ-4)
+const MAX_FALLBACK_SHARE = 0.05; // a Decision round with more fallback ticks is invalid for the benchmark (§8)
 
 /** Room code -> room ID, for "open join" by typed code (NET-2). */
 export const roomCodes = new Map<string, { roomId: string; room: ArenaRoom }>();
@@ -45,6 +51,17 @@ export class ArenaRoom extends Room {
   private results: RoundResult[] = [];
   private brain: Brain = rulesBrain();
   private lastThreat: "low" | "medium" | "high" = "low";
+  // Decision (AI-9..AI-13): breaker and event budget live for the whole talk, not one round.
+  private breaker = new Breaker();
+  private eventBudget = new CallBudget(config.eventCallCap);
+  private decision: RealtimeDecisionBrain | null = null;
+  /** One Decision call in flight per room, across rounds (AI-9). */
+  private decisionGate = { busy: false };
+  private ticks = 0;
+  private fallbackTicks = 0;
+  private log!: TickLog;
+  /** Sim step cost, for /metrics (NFR-2). */
+  readonly stepMs = new Window();
   private meta = new Map<string, BugMeta>();
   private nextIdentity = 0;
   /** Bumped when open join turns off, so tokens handed out by /api/join stop working. */
@@ -66,6 +83,8 @@ export class ArenaRoom extends Room {
     this.state.guardian = new Guardian({ xd: 0, zd: 40, action: "guard", threat: "low", breaker: "closed" });
     for (const r of RACKS) this.state.racks.push(new Rack({ id: r.id, xd: r.x * 10, zd: r.z * 10, tokens: 0, tokensStart: 0, firewalledUntil: 0 }));
 
+    this.log = new TickLog(config.logDir, this.roomId);
+    this.syncDecisionState();
     this.setSimulationInterval((dt) => this.tick(dt), SIM_STEP_MS);
     this.clock.setInterval(() => this.sendStatus(), 1000 / STATUS_HZ);
     this.clock.setInterval(() => this.brainTick(), config.brainTickMs);
@@ -131,6 +150,8 @@ export class ArenaRoom extends Room {
 
   onDispose() {
     roomCodes.delete(this.state.roomCode);
+    if (this.world.phase === "playing") this.log?.end({ stopped: true, disposed: true, round: this.world.round });
+    else this.log?.close();
   }
 
   /** Join link details, sent only to the presenter (the token never goes into synced state). */
@@ -216,7 +237,10 @@ export class ArenaRoom extends Room {
       case "start": this.startRound(msg.brain); break;
       case "stop": this.stopRound(); break;
       case "reset": this.resetSession(); break;
-      default: break; // forceOffline, budget and coach arrive in later phases
+      // AI-13: demo the fallback on stage. Takes effect on the next brain tick.
+      case "forceOffline": this.breaker.forced = !this.breaker.forced; this.syncDecisionState(); break;
+      case "raiseBudget": this.eventBudget.raise(BUDGET_STEP); this.syncDecisionState(); break;
+      default: break; // approve / reject arrive with the coach (Phase 6)
     }
     client.send("lobby", this.lobbyInfo());
   }
@@ -228,8 +252,21 @@ export class ArenaRoom extends Room {
     const seed = randomInt(2 ** 31);
     startRound(this.world, { seconds: config.roundSeconds, seed });
     // Random gets its own stream so its choices don't disturb spawn positions (paired seeds, BENCH-2).
-    this.brain = name === "random" ? randomBrain(seededRng((seed ^ 0x85ebca6b) >>> 0)) : name === "rules" ? rulesBrain() : name === "guard" ? guardBrain() : decisionStandIn();
+    this.decision = null;
+    if (name === "random") this.brain = randomBrain(seededRng((seed ^ 0x85ebca6b) >>> 0));
+    else if (name === "rules") this.brain = rulesBrain();
+    else if (name === "guard") this.brain = guardBrain();
+    else {
+      const client = decisionClient();
+      // Not configured: Rules labelled FALLBACK, same as an open breaker.
+      this.brain = client
+        ? (this.decision = realtimeDecisionBrain({ client, breaker: this.breaker, budgets: [this.eventBudget, dailyBudget], brainTickMs: config.brainTickMs, gate: this.decisionGate }))
+        : decisionStandIn();
+    }
     this.state.brain = name;
+    this.state.optionSet = this.decision ? decisionClient()!.optionSetId : "v1";
+    this.ticks = 0; this.fallbackTicks = 0;
+    this.log.start(this.world.round, { brain: name, optionSet: this.state.optionSet, n: this.world.bugs.size, seed, brainTickMs: config.brainTickMs, breaker: this.state.guardian.breaker });
     this.brainTick();
     this.syncState();
   }
@@ -237,10 +274,12 @@ export class ArenaRoom extends Room {
   private stopRound() {
     if (this.state.phase === "lobby") return;
     stopRound(this.world);
+    this.log.end({ stopped: true, round: this.world.round });
     this.syncState();
   }
 
   private resetSession() {
+    if (this.world.phase === "playing") this.log.end({ stopped: true, reset: true, round: this.world.round });
     stopRound(this.world);
     this.world.round = 0;
     for (const b of this.world.bugs.values()) { b.score = 0; b.roundScore = 0; }
@@ -250,12 +289,46 @@ export class ArenaRoom extends Room {
 
   /** Asks the round's brain for the next action (AI-3). Every brain gets the same view on the same tick. */
   private brainTick() {
+    this.syncDecisionState();
     if (this.world.phase !== "playing") return;
     const view = buildGuardianView(this.world);
     const result = this.brain.decide(view);
-    if (result instanceof Promise) return; // async brains (Decision) arrive in Phase 4
+    if (result instanceof Promise) return; // only the bench uses waiting (lockstep) brains
     this.state.guardian.available = view.available_actions.join(",");
     this.applyBrainResult(result);
+    this.ticks++;
+    if (result.source === "fallback") this.fallbackTicks++;
+    // AI-14: every tick, with what the brain saw and what it did.
+    this.log.tick({
+      t: this.world.now, view, available: view.available_actions, scores: result.scores, scoresKind: result.scoresKind,
+      pick: result.pick, source: result.source, latencyMs: result.latencyMs ?? null, breaker: this.state.guardian.breaker,
+    });
+  }
+
+  /** Breaker and budget for the HUD and presenter panel. "off" when Decision isn't configured. */
+  private syncDecisionState() {
+    const st = this.state, g = st.guardian;
+    const shown = decisionClient() ? shownState(this.breaker, [this.eventBudget, dailyBudget]) : "off";
+    if (g.breaker !== shown) g.breaker = shown;
+    if (st.budgetUsed !== this.eventBudget.used) st.budgetUsed = this.eventBudget.used;
+    if (st.budgetCap !== this.eventBudget.cap) st.budgetCap = this.eventBudget.cap;
+  }
+
+  /** Numbers for GET /metrics (NFR-2). */
+  metrics() {
+    const d = this.decision?.stats;
+    return {
+      roomId: this.roomId, clients: this.clients.length, bugs: this.world.bugs.size, phase: this.world.phase, brain: this.state.brain,
+      simStepMs: { p50: this.stepMs.pct(50), p95: this.stepMs.pct(95) },
+      decision: {
+        configured: !!decisionClient(), breaker: this.state.guardian.breaker,
+        // Calls, failures, latency and fallback are for the current (or last) round; budget is for the whole event.
+        scope: "round",
+        calls: d?.calls ?? 0, failures: d?.failures ?? 0, p50Ms: d?.pct(50) ?? null, p95Ms: d?.pct(95) ?? null,
+        fallbackShare: this.ticks ? this.fallbackTicks / this.ticks : 0,
+        budget: { used: this.eventBudget.used, cap: this.eventBudget.cap, dailyLeft: dailyBudget.left },
+      },
+    };
   }
 
   private applyBrainResult(r: BrainResult) {
@@ -264,6 +337,7 @@ export class ArenaRoom extends Room {
     g.pHunt = r.scores.hunt; g.pGuard = r.scores.guard; g.pShockwave = r.scores.shockwave;
     g.pFirewall = r.scores.firewall; g.pReboot = r.scores.reboot;
     g.pick = r.pick;
+    g.decisionMs = r.source === "decision" ? Math.min(65535, r.latencyMs ?? 0) : 0;
     this.state.scoresKind = r.scoresKind;
     this.state.brainSource = r.source;
     this.lastThreat = r.threat;
@@ -275,10 +349,11 @@ export class ArenaRoom extends Room {
       round: sum.round, brain: this.state.brain as BrainName, optionSet: this.state.optionSet, n: sum.n, seed: sum.seed,
       tokensTotal: sum.tokensTotal, tokensKept: sum.tokensKept, keptPct: sum.keptPct, guardianWon: sum.guardianWon,
       zaps: sum.zaps, actionCounts: sum.actionCounts,
-      decisionCalls: 0, decisionFailures: 0, decisionP50Ms: null, decisionP95Ms: null, fallbackShare: 0, valid: true,
+      ...this.decisionSummary(),
       topThieves: sum.thieves.map((t) => ({ name: name(t.id), score: t.score })),
     };
     this.results.push(result);
+    this.log.end({ result });
     if (this.results.length > MAX_HISTORY) this.results.shift();
     for (const c of this.clients) {
       const sim = this.world.bugs.get(c.sessionId);
@@ -288,9 +363,21 @@ export class ArenaRoom extends Room {
     }
   }
 
+  /** RoundResult's Decision fields. A Decision round is invalid when it fell back on > 5% of ticks (§8). */
+  private decisionSummary() {
+    const d = this.decision?.stats, fallbackShare = this.ticks ? this.fallbackTicks / this.ticks : 0;
+    return {
+      decisionCalls: d?.calls ?? 0, decisionFailures: d?.failures ?? 0, decisionPending: d?.pending ?? 0, decisionP50Ms: d?.pct(50) ?? null, decisionP95Ms: d?.pct(95) ?? null,
+      fallbackShare: Math.round(fallbackShare * 1000) / 1000,
+      valid: this.state.brain !== "decision" || fallbackShare <= MAX_FALLBACK_SHARE,
+    };
+  }
+
   // ---------- loop ----------
   private tick(dtMs: number) {
+    const t0 = performance.now();
     const summary = step(this.world, dtMs);
+    this.stepMs.push(performance.now() - t0);
     this.syncState();
     if (summary) this.onRoundEnd(summary);
   }

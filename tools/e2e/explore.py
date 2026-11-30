@@ -16,7 +16,8 @@ async def state(proj):
       const bugs = {}; s.bugs.forEach((b, id) => bugs[id] = {name:b.name, x:b.xd/10, z:b.zd/10, alive:b.alive, carrying:b.carrying, ch:b.channelPct, score:b.score});
       return { phase:s.phase, round:s.round, timeLeft:s.timeLeft, total:s.tokensTotal, stolen:s.tokensStolen,
                racks: s.racks.map(r => ({id:r.id, x:r.xd/10, z:r.zd/10, tokens:r.tokens, start:r.tokensStart, fw:r.firewalledUntil})),
-               g: {x:s.guardian.xd/10, z:s.guardian.zd/10, action:s.guardian.action, threat:s.guardian.threat}, simNow:s.simNow, bugs };
+               g: {x:s.guardian.xd/10, z:s.guardian.zd/10, action:s.guardian.action, threat:s.guardian.threat, breaker:s.guardian.breaker, ms:s.guardian.decisionMs},
+               source:s.brainSource, kind:s.scoresKind, budgetUsed:s.budgetUsed, budgetCap:s.budgetCap, simNow:s.simNow, bugs };
     }""")
 
 class Stick:
@@ -83,39 +84,55 @@ async def main():
         note(not rr, "reroll is hidden during a round")
         await proj.screenshot(path=SHOT+"p2-start.png")
 
+        async def guardian_settles():
+            """Wait until the Guardian stops walking (it's slower than a bug, so it can still be en route)."""
+            prev = None
+            for _ in range(30):
+                s = await state(proj); pos = (round(s["g"]["x"], 1), round(s["g"]["z"], 1))
+                if pos == prev: return
+                prev = pos; await asyncio.sleep(0.3)
         # Let the Guardian reach its guard post before picking the rack it is NOT guarding.
-        prev = None
-        for _ in range(20):
-            s = await state(proj); pos = (round(s["g"]["x"], 1), round(s["g"]["z"], 1))
-            if pos == prev: break
-            prev = pos; await asyncio.sleep(0.3)
+        await guardian_settles()
 
         # --- 2. Steal a token with phone 0: drive to the rack the Guardian is NOT guarding, channel, carry to exit ---
         s = await state(proj)
         g = s["g"]
         target = max(s["racks"], key=lambda r: math.hypot(r["x"]-g["x"], r["z"]-g["z"]))
         stick0 = Stick(phones[0])
-        # "Guard" parks on the rack's south side, so go around the back (north side is out of zap range).
-        side = -4 if target["x"] <= 0 else 4  # outer edge: the Guardian comes from the centre
-        await drive_to(proj, phones[0], stick0, names[0], target["x"] + side, target["z"] - 4, tol=1.0, timeout=10, stop=False)
-        await drive_to(proj, phones[0], stick0, names[0], target["x"] + side, target["z"] + 1.5, tol=1.0, timeout=8, stop=False)
-        # Watch the phone's status from now on: with a gentle approach, the 1 s grab can finish mid-drive.
-        seen = {"grab": ""}
-        async def watch_grab():
-            while not seen.get("done"):
-                st = await phones[0].text_content("#status")
-                if "grabbing" in st: seen["grab"] = st
-                await asyncio.sleep(0.05)
-        watcher = asyncio.create_task(watch_grab())
-        # Final approach: gentle, since 6 m/s plus network lag overshoots a tight target by up to ~2 m (into zap range).
-        # Inside PICKUP_RANGE (1.5 m) of the rack and well north of the Guardian's post at z-2.
-        me = await drive_to(proj, phones[0], stick0, names[0], target["x"], target["z"] + 0.9, tol=0.5, timeout=8, ease=6)
-        note(me is not None, f"phone 0 reached the back of {target['id']} by joystick")
-        for _ in range(20):
-            s = await state(proj); me = next(b for b in s["bugs"].values() if b["name"] == names[0])
-            if me["carrying"] or not me["alive"]: break
-            await asyncio.sleep(0.1)
-        seen["done"] = True; await watcher
+        # A real player who gets zapped respawns and tries again; do the same once, since the slow Guardian can
+        # still be walking to its post when we arrive (its path can skim the back of the rack).
+        for attempt in (1, 2):
+            # "Guard" parks on the rack's south side, so go around the back (north side is out of zap range).
+            side = -4 if target["x"] <= 0 else 4  # outer edge: the Guardian comes from the centre
+            await drive_to(proj, phones[0], stick0, names[0], target["x"] + side, target["z"] - 4, tol=1.0, timeout=10, stop=False)
+            await drive_to(proj, phones[0], stick0, names[0], target["x"] + side, target["z"] + 1.5, tol=1.0, timeout=8, stop=False)
+            # Our approach makes this rack "attacked", so the Guardian walks over to guard it. Its path can
+            # skim the back of the rack, so wait for it to reach its post in front before the final approach.
+            await guardian_settles()
+            # Watch the phone's status from now on: with a gentle approach, the 1 s grab can finish mid-drive.
+            seen = {"grab": ""}
+            async def watch_grab():
+                while not seen.get("done"):
+                    st = await phones[0].text_content("#status")
+                    if "grabbing" in st: seen["grab"] = st
+                    await asyncio.sleep(0.05)
+            watcher = asyncio.create_task(watch_grab())
+            # Final approach: gentle, since 6 m/s plus network lag overshoots a tight target by up to ~2 m (into zap range).
+            # Inside PICKUP_RANGE (1.5 m) of the rack and well north of the Guardian's post at z-2.
+            me = await drive_to(proj, phones[0], stick0, names[0], target["x"], target["z"] + 0.9, tol=0.5, timeout=8, ease=6)
+            reached = me is not None
+            for _ in range(20):
+                s = await state(proj); me = next(b for b in s["bugs"].values() if b["name"] == names[0])
+                if me["carrying"] or not me["alive"]: break
+                await asyncio.sleep(0.1)
+            seen["done"] = True; await watcher
+            if me["carrying"] or attempt == 2: break
+            print(f"INFO zapped during the grab (attempt {attempt}): respawning and trying again")
+            for _ in range(60):
+                s = await state(proj); me = next(b for b in s["bugs"].values() if b["name"] == names[0])
+                if me["alive"]: break
+                await asyncio.sleep(0.1)
+        note(reached or me["carrying"], f"phone 0 reached the back of {target['id']} by joystick")  # a mid-approach grab counts
         grabbed_text = seen["grab"]
         note(bool(grabbed_text), f"phone shows grab progress: '{grabbed_text}'")
         note(me["carrying"], f"phone 0 picked up a token (alive={me['alive']})")
@@ -207,10 +224,37 @@ async def main():
         note(len(moves) >= 1 and s["g"]["action"] in ("hunt", "guard", "shockwave", "firewall", "reboot"), f"Rules Guardian moves seen in 8 s: {sorted(moves)}")
         await proj.screenshot(path=SHOT+"p3-rules.png")
         await proj.keyboard.press("s"); await asyncio.sleep(0.4)
-        await proj.keyboard.press("3"); await asyncio.sleep(0.8)
+        await proj.keyboard.press("3"); await asyncio.sleep(1.2)
+        s = await state(proj)
         badge = await proj.text_content("#brain"); cls = await proj.get_attribute("#brain", "class")
-        note("FALLBACK" in badge and "fallback" in (cls or ""), f"Decision round without Azure: badge '{badge}' (amber={'fallback' in (cls or '')})")
-        await proj.screenshot(path=SHOT+"p3-fallback.png")
+        if s["g"]["breaker"] == "off":
+            # Server without Decision settings: Rules plays, labelled FALLBACK with the reason.
+            note("FALLBACK" in badge and "not set up" in badge and "fallback" in (cls or ""), f"Decision round without Azure: badge '{badge}'")
+            await proj.screenshot(path=SHOT+"p3-fallback.png")
+        else:
+            # Phase 4: live Decision (the local fake in e2e runs).
+            kind = await proj.text_content("#scoresKind")
+            note(s["source"] == "decision" and badge.startswith("DECISION ·") and badge.strip().endswith("ms") and "fallback" not in (cls or "") and kind == "model probabilities",
+                 f"Decision plays live: badge '{badge}', bars '{kind}'")
+            panel = await proj.text_content("#pDecision")
+            note(panel == "online", f"presenter panel: Decision '{panel}', budget '{await proj.text_content('#pBudget')}'")
+            await proj.screenshot(path=SHOT+"p4-decision.png")
+            await proj.keyboard.press("o")
+            flipped = False
+            for _ in range(14):   # one 500 ms tick, plus sync slack
+                await asyncio.sleep(0.05)
+                if "FALLBACK" in (await proj.text_content("#brain")): flipped = True; break
+            badge = await proj.text_content("#brain"); cls = await proj.get_attribute("#brain", "class")
+            note(flipped and "(offline)" in badge and "fallback" in (cls or "") and await proj.text_content("#pOffline") == "ON",
+                 f"O forces offline: badge '{badge}' (amber), panel '{await proj.text_content('#pDecision')}'")
+            await proj.screenshot(path=SHOT+"p4-offline.png")
+            await proj.keyboard.press("o"); await asyncio.sleep(1.2)
+            badge = await proj.text_content("#brain")
+            note(badge.startswith("DECISION ·"), f"O again: Decision is back ('{badge}')")
+            cap = (await state(proj))["budgetCap"]
+            await proj.keyboard.press("b"); await asyncio.sleep(0.5)
+            s = await state(proj)
+            note(s["budgetCap"] == cap + 1000 and str(s["budgetCap"]) in await proj.text_content("#pBudget"), f"B raises the budget: {cap} → {s['budgetCap']} ('{await proj.text_content('#pBudget')}')")
         await proj.keyboard.press("s")
         await asyncio.sleep(0.5)
         s = await state(proj)

@@ -31,18 +31,19 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  * (`npm run sweep`); change them only from a new sweep, and only before a published benchmark run.
  */
 export const TUNING = {
-  tokenBase: 15, tokenPerBug: 1.25, tokenMin: 20, tokenMax: 800,  // BAL-1 tokens per rack
+  tokenBase: 22, tokenPerBug: 1.25, tokenMin: 20, tokenMax: 800,  // BAL-1 tokens per rack
   zapBase: 2.2, zapMax: 4.0,                                      // BAL-2 zap radius (m), grows with sqrt(n/30)
   shockBase: 6, shockMax: 10,                                     // BAL-3 shockwave radius (m)
   rebootPerBugs: 100, rebootMin: 0.25,                            // BAL-4 tokens/s = max(rebootMin, n / rebootPerBugs)
   carrySpeed: 3.5,                                                // G-5 m/s while carrying
   channelSeconds: 1.0,                                            // G-7 pickup time
+  guardianSpeed: 5,                                               // slower than a bug (6 m/s): walking away works
 };
 export type Tuning = typeof TUNING;
 
 export interface Balance {
   tokensPerRack: number; zapRadius: number; shockwaveRadius: number; rebootPerSecond: number;
-  carrySpeed: number; channelSeconds: number;
+  carrySpeed: number; channelSeconds: number; guardianSpeed: number;
 }
 /** Fixed at round start from the crowd size; the sim reads only this during a round. */
 export function balanceFor(nBugs: number, t: Tuning = TUNING): Balance {
@@ -54,6 +55,7 @@ export function balanceFor(nBugs: number, t: Tuning = TUNING): Balance {
     rebootPerSecond: Math.max(t.rebootMin, n / t.rebootPerBugs),
     carrySpeed: t.carrySpeed,
     channelSeconds: t.channelSeconds,
+    guardianSpeed: t.guardianSpeed,
   };
 }
 
@@ -67,7 +69,6 @@ export const DASH_SECONDS = 0.4;
 export const DASH_COOLDOWN_SECONDS = 3;
 export const PICKUP_RANGE = 1.5;
 export const DELIVERY_RANGE = 1.5;
-export const GUARDIAN_SPEED = 7;
 export const GUARDIAN_START = { x: 0, z: 4 } as const;
 export const SHOCKWAVE_COOLDOWN = 8;
 export const FIREWALL_SECONDS = 4;
@@ -100,7 +101,8 @@ export type ScoresKind = "probs" | "pickOnly" | "uniform";
 /** "guard" is a baseline that always guards: bench and tests only, no presenter key. */
 export type BrainName = "random" | "rules" | "decision" | "guard";
 export type BrainSource = BrainName | "fallback";
-export type BreakerState = "closed" | "open" | "half-open" | "budget" | "forced";
+/** "off" = Decision isn't configured on this server. */
+export type BreakerState = "closed" | "open" | "half-open" | "budget" | "forced" | "off";
 
 /** Brain input (AI-15). */
 export interface GuardianView {
@@ -148,6 +150,7 @@ export interface RoundResult {
   tokensTotal: number; tokensKept: number; keptPct: number; guardianWon: boolean;
   zaps: number; actionCounts: Record<Action, number>;
   decisionCalls: number; decisionFailures: number;
+  decisionPending: number; // calls unanswered at round end; not in failures or latency
   decisionP50Ms: number | null; decisionP95Ms: number | null;
   fallbackShare: number; valid: boolean;
   topThieves: { name: string; score: number }[];

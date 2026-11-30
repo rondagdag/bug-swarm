@@ -2,7 +2,7 @@
  * The Guardian's five actions (SPEC G-11..G-15) and how it moves. Pure, like world.ts.
  */
 import {
-  FIREWALL_COOLDOWN, FIREWALL_SECONDS, GUARDIAN_SPEED, SHOCKWAVE_COOLDOWN, zoneOf, type Action,
+  FIREWALL_COOLDOWN, FIREWALL_SECONDS, SHOCKWAVE_COOLDOWN, zoneOf, type Action,
 } from "@bugswarm/shared";
 import { attackers, availableActions, zapWithin, type SimRack, type World } from "./world.ts";
 
@@ -49,7 +49,7 @@ export function moveGuardian(w: World, dtMs: number) {
   const target = g.action === "hunt" ? huntTarget(w) : guardTarget(w); // shockwave and firewall then guard
   if (!target) return;
   const dx = target.x - g.x, dz = target.z - g.z, d = Math.hypot(dx, dz);
-  const stepLen = (GUARDIAN_SPEED * dtMs) / 1000;
+  const stepLen = (w.balance.guardianSpeed * dtMs) / 1000;
   if (d <= stepLen) { g.x = target.x; g.z = target.z; }
   else { g.x += (dx / d) * stepLen; g.z += (dz / d) * stepLen; }
 }
