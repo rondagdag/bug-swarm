@@ -38,6 +38,14 @@ async def main():
         players = await proj.text_content("#players")
         note("1 player + 19 bots" in players, f"one human fills to 20 with bots: '{players}'")
 
+        # SOLO-1: fast presses add up (each one used to start from the not-yet-synced target).
+        await proj.keyboard.press("]"); await proj.keyboard.press("]")
+        await asyncio.sleep(0.8)
+        fast = await proj.evaluate("window.__bs.state.botTarget")
+        await proj.keyboard.press("["); await proj.keyboard.press("[")
+        await proj.wait_for_function("window.__bs.state.nBots === 19", timeout=5000)
+        note(fast == 30, f"two quick ] presses raise the target by 10 (20 -> {fast}), two [ bring it back")
+
         # SOLO-8: the spotlight puts a name tag on the one human (and only them).
         await proj.keyboard.press("2")
         await asyncio.sleep(1.5)

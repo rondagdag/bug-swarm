@@ -1,7 +1,8 @@
 /**
  * Small-crowd play (SPEC §4.6, SOLO-*): bot top-up and close calls.
- * Pure functions, so the rules are tested without a room. Neither touches the sim or the brains.
+ * Pure rules, so they are tested without a room. Nothing here writes to the sim or touches the brains.
  */
+import type { World } from "../sim/world.ts";
 
 /** How many bots the room should hold (SOLO-1): fill up to the target; each human replaces one bot. */
 export const botsWanted = (target: number, humans: number) => Math.max(0, Math.floor(target) - humans);
@@ -29,3 +30,50 @@ export function closeCallStep(s: NearState, o: { alive: boolean; dist: number; z
 /** Dodged a shockwave: alive, and just outside its radius (within 1 m) when it went off. */
 export const dodgedShockwave = (o: { alive: boolean; dist: number; radius: number }) =>
   o.alive && o.dist > o.radius && o.dist <= o.radius + 1;
+
+export type CloseCallKind = "zap" | "shockwave";
+
+/**
+ * Close-call tracking for the humans in a room (SOLO-6). Reads the world, never writes it:
+ * the room adds the +1 personal point, so the sim and the bench stay untouched.
+ */
+export class CloseCalls {
+  private states = new Map<string, NearState>();
+  private seenBlastAt = -1;
+
+  add(id: string) { this.states.set(id, { near: false, lastAt: -Infinity }); }
+  remove(id: string) { this.states.delete(id); }
+
+  /** A new round respawns everyone far from the Guardian: forget who was near it, or that reads as an escape. */
+  newRound() { for (const s of this.states.values()) s.near = false; this.seenBlastAt = -1; }
+
+  /** Every sim step while playing: who just escaped zap range. */
+  escapes(w: World): string[] {
+    const out: string[] = [], g = w.guardian;
+    for (const [id, s] of this.states) {
+      const b = w.bugs.get(id);
+      if (!b) continue;
+      if (closeCallStep(s, { alive: b.alive, dist: Math.hypot(b.x - g.x, b.z - g.z), zapRadius: w.balance.zapRadius, now: w.now })) out.push(id);
+    }
+    return out;
+  }
+
+  /**
+   * Right after the Guardian acts: who dodged the shockwave it just fired, measured where everyone stood
+   * at the blast (a step later, a dashing bug has moved 0.6 m of the 1 m window). Shares the 3 s cooldown.
+   */
+  dodges(w: World): string[] {
+    const g = w.guardian;
+    if (g.lastShockwaveAt < 0 || g.lastShockwaveAt === this.seenBlastAt) return [];
+    this.seenBlastAt = g.lastShockwaveAt;
+    const out: string[] = [];
+    for (const [id, s] of this.states) {
+      const b = w.bugs.get(id);
+      if (!b || w.now - s.lastAt < CLOSE_CALL_COOLDOWN_MS) continue;
+      if (!dodgedShockwave({ alive: b.alive, dist: Math.hypot(b.x - g.x, b.z - g.z), radius: w.balance.shockwaveRadius })) continue;
+      s.lastAt = w.now;
+      out.push(id);
+    }
+    return out;
+  }
+}

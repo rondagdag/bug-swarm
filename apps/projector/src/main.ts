@@ -6,7 +6,7 @@
  */
 import { Client, type Room } from "@colyseus/sdk";
 import QRCode from "qrcode";
-import { ACTIONS, type Action, type RoundResult } from "@bugswarm/shared";
+import { ACTIONS, BOT_TARGET_MAX, type Action, type RoundResult } from "@bugswarm/shared";
 import { createScene } from "./scene.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -96,9 +96,12 @@ async function main() {
   if (new URLSearchParams(location.search).has("debug")) (window as any).__bs = { state, sessionId: room.sessionId, presenter: (m: unknown) => room.send("presenter", m) };
   const FALLBACK_WHY: Record<string, string> = { forced: "offline", budget: "budget", open: "breaker open", "half-open": "retrying", off: "not set up", closed: "waiting" };
   const BREAKER_LABEL: Record<string, string> = { closed: "online", open: "breaker OPEN (10 s)", "half-open": "trying again", budget: "out of BUDGET", forced: "forced OFFLINE" };
+  // SOLO-1: the bot target last asked for, until the state catches up, so fast "]" "]" presses add up.
+  let botWant: number | null = null;
   const hud = () => {
+    if (botWant === state.botTarget) botWant = null;
     const humans = (state.nBugs ?? 0) - (state.nBots ?? 0);
-    $("players").textContent = `${humans} player${humans === 1 ? "" : "s"}` + (state.nBots ? ` + ${state.nBots} bots` : "");
+    $("players").textContent = `${humans} player${humans === 1 ? "" : "s"}` + (state.nBots ? ` + ${state.nBots} bot${state.nBots === 1 ? "" : "s"}` : "");
     $("phase").textContent = String(state.phase ?? "lobby").toUpperCase();
     $("pLock").textContent = state.locked ? "ON" : "off";
     const br = String(state.guardian?.breaker ?? "");
@@ -170,7 +173,7 @@ async function main() {
     h.className = r.guardianWon ? "won" : "lost";
     h.textContent = r.guardianWon ? "The Guardian held!" : "The bugs got through!";
     const line = document.createElement("div");
-    line.textContent = `Round ${r.round} · ${r.brain.toUpperCase()} brain · kept ${r.tokensKept}/${r.tokensTotal} tokens (${r.keptPct}%) · ${r.zaps} zap${r.zaps === 1 ? "" : "s"} · ${r.n - (r.bots ?? 0)} player${r.n - (r.bots ?? 0) === 1 ? "" : "s"}${r.bots ? ` + ${r.bots} bots` : ""}`;
+    line.textContent = `Round ${r.round} · ${r.brain.toUpperCase()} brain · kept ${r.tokensKept}/${r.tokensTotal} tokens (${r.keptPct}%) · ${r.zaps} zap${r.zaps === 1 ? "" : "s"} · ${r.n - (r.bots ?? 0)} player${r.n - (r.bots ?? 0) === 1 ? "" : "s"}${r.bots ? ` + ${r.bots} bot${r.bots === 1 ? "" : "s"}` : ""}`;
     body.append(h, line);
     if (r.topThieves.length) {
       const t = document.createElement("table");
@@ -215,7 +218,10 @@ async function main() {
       if (k === "o") room.send("presenter", { cmd: "forceOffline" });  // AI-13: demo the fallback
       if (k === "b") room.send("presenter", { cmd: "raiseBudget" });   // AI-12: +1,000 calls
       // SOLO-1: bot fill target, in steps of 5 ("[" fewer, "]" more).
-      if (k === "[" || k === "]") room.send("presenter", { cmd: "botTarget", n: (room.state.botTarget ?? 0) + (k === "]" ? 5 : -5) });
+      if (k === "[" || k === "]") {
+        botWant = Math.min(BOT_TARGET_MAX, Math.max(0, (botWant ?? room.state.botTarget ?? 0) + (k === "]" ? 5 : -5)));
+        room.send("presenter", { cmd: "botTarget", n: botWant });
+      }
       if (k === "p") $("presenter").style.display = $("presenter").style.display === "none" ? "block" : "none";
       if (k === "q") { showJoin = !showJoin; $("join").style.display = showJoin ? "block" : "none"; }
     });

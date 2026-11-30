@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { STAR_GOALS, starsFor } from "@bugswarm/shared";
-import { botsWanted, closeCallStep, dodgedShockwave, type NearState } from "./solo.ts";
+import { CloseCalls, botsWanted, closeCallStep, dodgedShockwave, type NearState } from "./solo.ts";
+import { addBug, createWorld, setGuardianAction, startRound, step, stopRound, type World } from "../sim/world.ts";
 
 describe("bot top-up (SOLO-1)", () => {
   it("fills to the target and each human replaces a bot", () => {
@@ -36,6 +37,62 @@ describe("close calls (SOLO-6)", () => {
     expect(dodgedShockwave({ alive: true, dist: 6.5, radius: 6 })).toBe(true);
     expect(dodgedShockwave({ alive: true, dist: 7.5, radius: 6 })).toBe(false);
     expect(dodgedShockwave({ alive: false, dist: 6.5, radius: 6 })).toBe(false);
+  });
+});
+
+describe("close calls in a live world (SOLO-6)", () => {
+  /** One human "h" in a playing round; the Guardian parked at the origin. */
+  function round(): { w: World; cc: CloseCalls } {
+    const w = createWorld(1), cc = new CloseCalls();
+    addBug(w, "h"); cc.add("h");
+    startRound(w, { seconds: 90 }); cc.newRound();
+    w.guardian.x = 0; w.guardian.z = 0;
+    return { w, cc };
+  }
+  const put = (w: World, x: number, z: number) => { const b = w.bugs.get("h")!; b.x = x; b.z = z; b.dx = 0; b.dz = 0; };
+
+  it("being near the Guardian when a round ends is not an escape when the next round respawns you", () => {
+    const { w, cc } = round();
+    put(w, w.balance.zapRadius + 0.5, 0);
+    expect(cc.escapes(w)).toEqual([]);   // near, waiting to get out
+    stopRound(w);                         // presenter stop (round end behaves the same)
+    w.now += 5000;
+    startRound(w, { seconds: 90 }); cc.newRound(); // respawn ~20 m from the Guardian
+    expect(cc.escapes(w)).toEqual([]);
+  });
+
+  it("judges a shockwave dodge where everyone stood at the blast, once, with the cooldown", () => {
+    const { w, cc } = round();
+    const r = w.balance.shockwaveRadius;
+    put(w, r + 0.9, 0);                   // just outside the blast
+    w.now += 20_000;                      // shockwave off cooldown
+    setGuardianAction(w, "shockwave");
+    expect(w.bugs.get("h")!.alive).toBe(true);
+    expect(cc.dodges(w)).toEqual(["h"]);
+    expect(cc.dodges(w)).toEqual([]);     // same blast, asked again (two brain ticks, no step between)
+  });
+
+  it("a bug dashing in from outside the window when the blast fires is not a dodge", () => {
+    const { w, cc } = round();
+    const r = w.balance.shockwaveRadius;
+    put(w, r + 1.3, 0);                   // 0.3 m outside the window at the blast
+    w.now += 20_000;
+    setGuardianAction(w, "shockwave");
+    expect(cc.dodges(w)).toEqual([]);
+    w.bugs.get("h")!.dx = -1; w.bugs.get("h")!.dashUntil = w.now + 1000;
+    step(w, 50);                          // a step later it is inside the window: still no dodge
+    expect(cc.dodges(w)).toEqual([]);
+  });
+
+  it("a dodge right after an escape waits out the 3 s cooldown", () => {
+    const { w, cc } = round();
+    const z = w.balance.zapRadius, r = w.balance.shockwaveRadius;
+    w.now += 20_000;
+    put(w, z + 0.5, 0); cc.escapes(w);
+    put(w, z + 2.5, 0); expect(cc.escapes(w)).toEqual(["h"]);
+    put(w, r + 0.5, 0);
+    setGuardianAction(w, "shockwave");
+    expect(cc.dodges(w)).toEqual([]);
   });
 });
 

@@ -27,7 +27,7 @@ import { Breaker, CallBudget, shownState } from "../brains/decision/breaker.ts";
 import { dailyBudget, decisionClient } from "../brains/decision/runtime.ts";
 import { TickLog, Window } from "../log.ts";
 import { botContext, botStreams, policyFor, type Policy } from "../sim/bots.ts";
-import { botsWanted, closeCallStep, dodgedShockwave, type NearState } from "./solo.ts";
+import { CloseCalls, botsWanted, type CloseCallKind } from "./solo.ts";
 
 const BOT_TICK_MS = 100; // bots steer 10 times a second, like the bench (§10.2)
 
@@ -74,8 +74,7 @@ export class ArenaRoom extends Room {
   private botRng = botStreams(randomInt(2 ** 31), seededRng);
   private botClock = 0;
   // Close calls (SOLO-6), humans only.
-  private near = new Map<string, NearState>();
-  private seenShockwaveAt = -1;
+  private closeCalls = new CloseCalls();
   private nextIdentity = 0;
   /** Bumped when open join turns off, so tokens handed out by /api/join stop working. */
   private openJoinEpoch = 0;
@@ -197,7 +196,7 @@ export class ArenaRoom extends Room {
     for (const viewer of this.clients) if (viewer.view && viewer !== client) viewer.view.add(bug);
     this.state.nBugs = this.state.bugs.size;
     this.meta.set(client.sessionId, { limiter: new RateLimiter(INPUT_PER_SECOND, this.world.now), rerolls: 0, pingReadyAt: 0, identity });
-    this.near.set(client.sessionId, { near: false, lastAt: -Infinity });
+    this.closeCalls.add(client.sessionId);
     client.send("you", { name: bug.name, color: bug.color, shape: bug.shape });
     this.rebalanceBots(); // a human replaces a bot (SOLO-1)
   }
@@ -247,22 +246,13 @@ export class ArenaRoom extends Room {
     }
   }
 
-  /** Close calls (SOLO-6): escaping zap range, or dodging a shockwave by < 1 m. +1 personal point, never team tokens. */
-  private checkCloseCalls() {
-    if (this.world.phase !== "playing") return;
-    const w = this.world, g = w.guardian;
-    const blast = g.lastShockwaveAt !== this.seenShockwaveAt && g.lastShockwaveAt >= 0;
-    this.seenShockwaveAt = g.lastShockwaveAt;
-    for (const [id, s] of this.near) {
-      const b = w.bugs.get(id);
+  /** Close calls (SOLO-6): +1 personal point and a flash on the phone, never team tokens. */
+  private awardCloseCalls(ids: string[], kind: CloseCallKind) {
+    for (const id of ids) {
+      const b = this.world.bugs.get(id);
       if (!b) continue;
-      const dist = Math.hypot(b.x - g.x, b.z - g.z);
-      const escaped = closeCallStep(s, { alive: b.alive, dist, zapRadius: w.balance.zapRadius, now: w.now });
-      const dodged = blast && dodgedShockwave({ alive: b.alive, dist, radius: w.balance.shockwaveRadius });
-      if (!escaped && !dodged) continue;
-      if (dodged) s.lastAt = w.now;
       b.score += 1;
-      this.clients.find((c) => c.sessionId === id)?.send("closeCall", { kind: dodged ? "shockwave" : "zap" });
+      this.clients.find((c) => c.sessionId === id)?.send("closeCall", { kind });
     }
   }
 
@@ -277,7 +267,7 @@ export class ArenaRoom extends Room {
     this.state.bugs.delete(id);
     simRemoveBug(this.world, id); // a carrier's token goes back to a rack
     const wasHuman = this.meta.delete(id);
-    this.near.delete(id);
+    this.closeCalls.remove(id);
     this.bots.delete(id);
     this.botMemory.delete(id);
     this.state.nBugs = this.state.bugs.size;
@@ -344,6 +334,7 @@ export class ArenaRoom extends Room {
     const name: BrainName = brain === "random" || brain === "rules" || brain === "decision" || brain === "guard" ? brain : "rules";
     const seed = randomInt(2 ** 31);
     startRound(this.world, { seconds: config.roundSeconds, seed });
+    this.closeCalls.newRound(); // everyone respawned far from the Guardian: no free escape on tick 1 (SOLO-6)
     // Random gets its own stream so its choices don't disturb spawn positions (paired seeds, BENCH-2).
     this.decision = null;
     if (name === "random") this.brain = randomBrain(seededRng((seed ^ 0x85ebca6b) >>> 0));
@@ -389,6 +380,7 @@ export class ArenaRoom extends Room {
     if (result instanceof Promise) return; // only the bench uses waiting (lockstep) brains
     this.state.guardian.available = view.available_actions.join(",");
     this.applyBrainResult(result);
+    this.awardCloseCalls(this.closeCalls.dodges(this.world), "shockwave"); // judged where everyone stood at the blast
     this.ticks++;
     if (result.source === "fallback") this.fallbackTicks++;
     // AI-14: every tick, with what the brain saw and what it did.
@@ -477,7 +469,7 @@ export class ArenaRoom extends Room {
     this.driveBots(dtMs);
     const summary = step(this.world, dtMs);
     this.stepMs.push(performance.now() - t0);
-    this.checkCloseCalls();
+    if (this.world.phase === "playing") this.awardCloseCalls(this.closeCalls.escapes(this.world), "zap");
     this.syncState();
     if (summary) this.onRoundEnd(summary);
   }
