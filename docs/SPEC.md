@@ -113,7 +113,7 @@ Also tuned: carry speed **3.5 m/s** (G-5) and pickup time **1.0 s** (G-7). All k
 
 ### 4.3 Bugs
 
-- **G-5** Speed 6 m/s; while carrying a token, 4 m/s *(tune)*.
+- **G-5** Speed 6 m/s; while carrying a token, 3.5 m/s *(tuned)*.
 - **G-6** Dash: 12 m/s for 0.4 s, cooldown 3 s. Not allowed while carrying.
 - **G-7** Pickup is a **channel**: a non-carrying bug must stay within 1.5 m of a rack with tokens that isn't firewalled for 1.0 s *(tuned)*. Moving out of range or being zapped cancels it. Only then is 1 token taken.
 - **G-8** Delivery: a carrying bug within 1.5 m of the exit scores +1 personal point. The token counts as stolen.
@@ -149,7 +149,7 @@ The Guardian runs exactly one action. Movement speed is 5 m/s (`TUNING.guardianS
 
 ```ts
 interface Brain {
-  name: BrainName;                          // "random" | "rules" | "decision"
+  name: BrainName;                          // "random" | "rules" | "decision" | "guard" (AI-4b)
   decide(view: GuardianView, available: Action[]): Promise<BrainResult> | BrainResult;
 }
 interface BrainResult {
@@ -157,7 +157,7 @@ interface BrainResult {
   scoresKind: "probs" | "pickOnly" | "uniform";
   pick: Action;                             // the brain's own choice, always ∈ available
   threat: Threat;
-  source: BrainSource;                      // "random" | "rules" | "decision" | "fallback"
+  source: BrainSource;                      // "random" | "rules" | "decision" | "guard" | "fallback"
   snapshotAt: number;                       // sim time the view was taken
   latencyMs?: number;
 }
@@ -179,7 +179,7 @@ interface BrainResult {
 | # | Condition | Pick |
 |---|---|---|
 | 1 | ≥ max(5, 0.08·N) bugs within the shockwave radius | `shockwave` |
-| 2 | a rack has ≥ max(4, 0.05·N) attackers **and** is the rack the Guardian is not at | `firewall` |
+| 2 | the rack the firewall would lock (`firewall_target`: most attackers, ties to the nearest) has ≥ max(4, 0.05·N) attackers, isn't firewalled, **and** is more than `ATTACK_RADIUS` + 2 m from the Guardian | `firewall` |
 | 3 | emptiest rack < 60% of its start **and** tokens stolen > 0 | `reboot` |
 | 4 | ≥ 3 bugs carrying tokens | `guard` |
 | 5 | otherwise | `hunt` |
@@ -253,6 +253,7 @@ interface BrainResult {
     nearest_to_guardian_m: number | null,
   },
   bugs_by_zone: Record<Zone, number>,
+  firewall_target: string,             // the rack a firewall would lock now, from the sim (G-14)
   available_actions: Action[]
 }
 ```
@@ -295,10 +296,10 @@ interface BrainResult {
 
 `apps/server/src/rooms/state.ts`:
 
-- `ArenaState`: `phase, round, brain, brainSource, scoresKind, optionSet, timeLeft, tokensTotal, tokensStolen, nBugs, locked, bugs (map), racks (array), guardian, roomCode`
+- `ArenaState`: `phase, round, brain, brainSource, scoresKind, optionSet, timeLeft, tokensTotal, tokensStolen, nBugs, locked, bugs (map), racks (array), guardian, roomCode, openJoin, budgetUsed, budgetCap`
 - `Bug`: `name, color, shape, xd, zd (int16 dm), carrying, channelPct, alive, respawnAt, score, pingUntil`
 - `Rack`: `id, xd, zd, tokens, tokensStart, firewalledUntil`
-- `Guardian`: `xd, zd, action, threat, pHunt, pGuard, pShockwave, pFirewall, pReboot, shockwaveReadyAt, firewallReadyAt, lastShockwaveAt, breaker`
+- `Guardian`: `xd, zd, action, threat, pHunt, pGuard, pShockwave, pFirewall, pReboot, shockwaveReadyAt, firewallReadyAt, lastShockwaveAt, breaker (`closed | open | half-open | budget | forced | off`), available, pick (the brain's pick; `action` can differ after an override), decisionMs`
 
 ### 7.4 Messages
 
@@ -322,7 +323,8 @@ interface BrainResult {
 - **PJ-2** Positions are interpolated between patches for smooth 60 fps.
 - **PJ-3** HUD (HTML overlay, high contrast, ≥ 28 px body text at 1080p):
   - Round, brain, option set, timer, tokens kept %.
-  - **Brain badge**: `DECISION`, `RULES`, `RANDOM`, `FALLBACK` (amber) or `BUDGET` (amber), always as text.
+  - **Brain badge**, always as text: `RANDOM`, `RULES`, `DECISION · 154 ms` when live, or amber `DECISION → FALLBACK (<reason>)` with the AI-13 reason (`budget` is one of them).
+  - The highlighted bar is the brain's `pick`.
   - **5 probability bars**, each with action name + percentage; blocked actions shown greyed out "n/a". Label `pick only` or `uniform` when `scoresKind` isn't `probs`.
   - Threat as a word (LOW/MEDIUM/HIGH), never color alone.
   - Lobby: QR code + "open join" room code when enabled; player count.
@@ -393,7 +395,7 @@ After a Decision round, the presenter can open a replay of 3 key moments from th
 
 ## 12. Configuration
 
-Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_SECONDS, BRAIN_TICK_MS, AZURE_ENDPOINT, DEPLOYMENT_NAME, AZURE_API_KEY, DECISION_ASK_THREAT, EVENT_CALL_CAP, DAILY_CALL_CAP, BENCH_CALL_CAP, COACH_URL`. Missing Decision config → the Decision brain reports `fallback` and logs one warning.
+Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_SECONDS, BRAIN_TICK_MS, AZURE_ENDPOINT, DEPLOYMENT_NAME, AZURE_API_KEY, DECISION_ASK_THREAT, EVENT_CALL_CAP, DAILY_CALL_CAP, BENCH_CALL_CAP, COACH_URL, LOG_DIR`. For local tests without Azure, `tools/fake-decision` serves the same API (plumbing only). Missing Decision config → the Decision brain reports `fallback`, the breaker shows `off`, and the server logs one warning (never fatal).
 
 ## 13. Non-functional requirements
 
@@ -443,7 +445,7 @@ Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_S
 ## 17. Changelog
 
 **v0.3** (from building Phases 3 and 4):
-- Balance, after the sweep and a playtest: tokens per rack 22 + 1.25·N; pickup 1.0 s; carry 3.5 m/s; Guardian 5 m/s (was 7), slower than a walking bug (6 m/s). Rules wins 43 / 57 / 45% at N = 20 / 100 / 300; Random 28 / 25 / 0%; a reboot-spam exploit brain 0% (BAL-5, G-5..G-7). Every knob lives in `TUNING`.
+- Balance, after the sweep and a playtest: tokens per rack 22 + 1.25·N; pickup 1.0 s; carry 3.5 m/s; Guardian 5 m/s (was 7), slower than a walking bug (6 m/s). Rules wins 43 / 57 / 45% at N = 20 / 100 / 300; Random 28 / 25 / 0%; a reboot-spam exploit brain 3 / 0 / 0% (BAL-5, G-5..G-7). Every knob lives in `TUNING`.
 - Brains: Rules row 2 judges the rack the firewall will actually lock (`firewall_target` in the view, from the sim). Threat HIGH = within 5 points of the win line (AI-5c). New guard baseline brain for the bench and tests, no presenter key (AI-4b).
 - HUD: bars at 28 px; the highlight follows the brain's pick, not the live action; the badge names the reason for any fallback; breaker state `off` when Decision isn't configured (AI-13).
 - Decision: each call's timeout covers getting the Entra ID token too (AI-10); one call in flight per room, across rounds (AI-9); lockstep stops the bench after 5 failures in a row (BENCH-4).

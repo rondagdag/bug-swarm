@@ -15,7 +15,7 @@ Bots: `mixed` (50% greedy, 30% evasive, 20% wander), 90 s rounds, paired seeds. 
 |---|---|---|
 | Rules | **43% / 57% / 45%** (target 40–60%: met) | 59.1% / 61.1% / 59.0% |
 | Random | 28% / 25% / 0% | 57.0% / 55.0% / 48.3% |
-| Reboot-spam | 0% / 0% / 0% | — |
+| Reboot-spam | 3% / 0% / 0% | 41.3% / 36.9% / 34.1% |
 
 Reproduce: `npm run confirm -w tools/bench` (deterministic: same seeds, same numbers).
 
