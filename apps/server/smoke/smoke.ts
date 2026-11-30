@@ -261,11 +261,13 @@ try {
   phones[0].onMessage("status", (s) => { st0 = s; });
   const before = results.length;
   presenter.send("presenter", { cmd: "start", brain: "rules" });
-  await sleep(1200);
+  await sleep(300); // the round-start respawn has synced
+  const at = new Map(botBugs().map((b: any) => [b, `${b.xd},${b.zd}`]));
+  await sleep(900);
   check(st0?.phase === "playing" && typeof st0.gAction === "string" && typeof st0.gDist === "number" && st0.dangerM > 0 && typeof st0.roundTokens === "number",
     `phones get danger sense and their goal count: ${st0?.gAction} at ${st0?.gDist} m (danger inside ${st0?.dangerM} m), ${st0?.roundTokens} tokens`);
-  const moved = botBugs().filter((b: any) => b.xd !== 0 || b.zd !== 0).length;
-  check(moved > 0, `bots play during the round (${moved} on the move)`);
+  const moved = botBugs().filter((b: any) => at.has(b) && at.get(b) !== `${b.xd},${b.zd}`).length;
+  check(moved >= 5, `bots play during the round (${moved} of ${at.size} moved in 0.9 s)`);
   await until(() => results.length > before, 5000);
   const br = results[results.length - 1];
   check(br?.bots === 10 && br.n === humans + 10 && br.topThieves.every((t: any) => t.name !== "bot" && typeof t.stars === "number"),

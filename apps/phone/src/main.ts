@@ -128,11 +128,11 @@ function play(room: Room) {
     $("danger").classList.toggle("hot", !!hot);
     if (hot && performance.now() - lastBuzz > 1000) { lastBuzz = performance.now(); navigator.vibrate?.(40); }
 
-    // Personal goal (SOLO-7): stars for 2 / 4 / 6 tokens this round.
+    // Personal goal (SOLO-7): stars for 2 / 4 / 6 tokens this round; still up once it ends (dead or reloaded too).
     const tokens = status.roundTokens ?? 0;
     const next = STAR_GOALS.find((g) => tokens < g);
     $("goal").innerHTML = "";
-    if (playing) {
+    if (playing || status.phase === "ended") {
       const b = document.createElement("b"); b.textContent = starText(starsFor(tokens));
       $("goal").append(b, ` ${tokens}${next ? `/${next}` : ""} tokens`);
     }

@@ -88,6 +88,12 @@ async def main():
         note("bot" not in (await proj.evaluate("[...document.querySelectorAll('#result table td')].map(t => t.textContent).join('|')")),
              "no bot on the leaderboard")
         await proj.screenshot(path=SHOT + "solo-result.png")
+        # SOLO-7: the stars stay on the phone after the round, even for a phone reloaded after it.
+        await phone.reload()
+        await phone.wait_for_function("document.getElementById('goal').textContent.includes('tokens')", timeout=10000)
+        goal = await phone.text_content("#goal")
+        note(("☆" in goal or "★" in goal) and "tokens" in goal, f"phone keeps its goal after the round, reloaded too: '{goal}'")
+        await phone.screenshot(path=SHOT + "solo-phone-ended.png")
         note(not errs, f"no page errors ({errs[:3]})")
         await b.close()
     print(f"\n{'All solo checks passed' if not fails else f'{fails} solo check(s) failed'}")

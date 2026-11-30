@@ -26,8 +26,8 @@ import { realtimeDecisionBrain, type RealtimeDecisionBrain } from "../brains/dec
 import { Breaker, CallBudget, shownState } from "../brains/decision/breaker.ts";
 import { dailyBudget, decisionClient } from "../brains/decision/runtime.ts";
 import { TickLog, Window } from "../log.ts";
-import { botContext, botStreams, policyFor, type Policy } from "../sim/bots.ts";
-import { CloseCalls, botsWanted, type CloseCallKind } from "./solo.ts";
+import { botContext, botStreams, greedy, type Policy } from "../sim/bots.ts";
+import { CloseCalls, botsWanted, policiesByRank, type CloseCallKind } from "./solo.ts";
 
 const BOT_TICK_MS = 100; // bots steer 10 times a second, like the bench (§10.2)
 
@@ -205,12 +205,15 @@ export class ArenaRoom extends Room {
   /** Fill up to the target; each human replaces one bot. Bots leave first if they aren't carrying. */
   private rebalanceBots() {
     const want = botsWanted(this.state.botTarget, this.meta.size);
+    if (this.bots.size === want) return;
     while (this.bots.size < want) this.addBot();
     while (this.bots.size > want) {
       const ids = [...this.bots.keys()];
       const idle = ids.find((id) => !this.world.bugs.get(id)?.carrying) ?? ids[ids.length - 1];
       this.removeBug(idle);
     }
+    // The bench's mix for this many bots, whichever seats humans took (SOLO-3).
+    this.bots = policiesByRank(this.bots.keys());
     this.state.nBots = this.bots.size;
   }
 
@@ -223,7 +226,7 @@ export class ArenaRoom extends Room {
     });
     this.state.bugs.set(id, bug);
     for (const viewer of this.clients) viewer.view?.add(bug);
-    this.bots.set(id, policyFor("mixed", index)); // 50% greedy, 30% evasive, 20% wander (SOLO-3)
+    this.bots.set(id, greedy); // rebalanceBots hands out the mix
     this.state.nBugs = this.state.bugs.size;
   }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { STAR_GOALS, starsFor } from "@bugswarm/shared";
-import { CloseCalls, botsWanted, closeCallStep, dodgedShockwave, type NearState } from "./solo.ts";
+import { CloseCalls, botsWanted, closeCallStep, dodgedShockwave, policiesByRank, type NearState } from "./solo.ts";
+import { evasive, greedy, wander } from "../sim/bots.ts";
 import { addBug, createWorld, setGuardianAction, startRound, step, stopRound, type World } from "../sim/world.ts";
 
 describe("bot top-up (SOLO-1)", () => {
@@ -10,6 +11,15 @@ describe("bot top-up (SOLO-1)", () => {
     expect(botsWanted(20, 20)).toBe(0);
     expect(botsWanted(20, 150)).toBe(0); // a stage crowd never sees a bot
     expect(botsWanted(0, 1)).toBe(0);    // true 1v1 test mode
+  });
+
+  it("k bots always get the bench's mixed split for k, whichever seats humans took (SOLO-3)", () => {
+    // 15 humans joined a room of bot-0..bot-19: the five left are the last ones, not five evasive/wander bots.
+    const left = [15, 16, 17, 18, 19].map((i) => `bot-${i}`);
+    const mix = [...policiesByRank(left).values()];
+    expect(mix).toEqual([greedy, greedy, greedy, greedy, greedy]);
+    const twenty = [...policiesByRank(Array.from({ length: 20 }, (_, i) => `bot-${i + 7}`)).values()];
+    expect([greedy, evasive, wander].map((p) => twenty.filter((q) => q === p).length)).toEqual([10, 6, 4]);
   });
 });
 

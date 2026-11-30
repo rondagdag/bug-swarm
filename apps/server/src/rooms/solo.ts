@@ -3,9 +3,16 @@
  * Pure rules, so they are tested without a room. Nothing here writes to the sim or touches the brains.
  */
 import type { World } from "../sim/world.ts";
+import { policyFor, type Policy } from "../sim/bots.ts";
 
 /** How many bots the room should hold (SOLO-1): fill up to the target; each human replaces one bot. */
 export const botsWanted = (target: number, humans: number) => Math.max(0, Math.floor(target) - humans);
+
+/**
+ * Policies by rank among the bots in the room now (SOLO-3): k bots always get the bench's `mixed`
+ * split for k (50% greedy, 30% evasive, 20% wander), whichever seats humans took.
+ */
+export const policiesByRank = (ids: Iterable<string>) => new Map<string, Policy>([...ids].map((id, i) => [id, policyFor("mixed", i)]));
 
 /** Per-human tracking for close calls. */
 export interface NearState { near: boolean; lastAt: number }
