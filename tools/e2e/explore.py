@@ -59,6 +59,8 @@ async def main():
         await proj.goto(BASE + "/screen/?debug#k=" + KEY + "")
         await proj.wait_for_function("document.getElementById('qr').dataset.url", timeout=20000)
         url = await proj.evaluate("document.getElementById('qr').dataset.url")
+        # These checks count real phones only; bots are covered by tools/e2e/solo.py (SOLO-1).
+        await proj.evaluate("window.__bs.presenter({ cmd: 'botTarget', n: 0 })")
         ctx = await b.new_context(viewport={"width":390,"height":844}, is_mobile=True, has_touch=True,
             user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148")
         phones = []

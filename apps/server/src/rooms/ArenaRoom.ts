@@ -359,7 +359,7 @@ export class ArenaRoom extends Room {
     this.state.brain = name;
     this.state.optionSet = this.decision ? decisionClient()!.optionSetId : "v1";
     this.ticks = 0; this.fallbackTicks = 0;
-    this.log.start(this.world.round, { brain: name, optionSet: this.state.optionSet, n: this.world.bugs.size, seed, brainTickMs: config.brainTickMs, breaker: this.state.guardian.breaker });
+    this.log.start(this.world.round, { brain: name, optionSet: this.state.optionSet, n: this.world.bugs.size, bots: this.bots.size, seed, brainTickMs: config.brainTickMs, breaker: this.state.guardian.breaker });
     this.brainTick();
     this.syncState();
   }
