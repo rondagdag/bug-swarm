@@ -1,6 +1,6 @@
 # Bug Swarm vs. the Guardian — Technical Spec
 
-Status: **draft v0.2** · Owner: Ron Dagdag · Last updated: 2026-11-27
+Status: **draft v0.3** · Owner: Ron Dagdag · Last updated: 2026-11-29
 Changes from v0.1: see [§17 Changelog](#17-changelog). Requirement IDs are referenced by the plan and by tests.
 
 ---
@@ -400,7 +400,7 @@ Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_S
 | ID | Requirement |
 |---|---|
 | NFR-1 | 300 bugs: server sim step p95 < 10 ms, patch encode + broadcast p95 < 15 ms |
-| NFR-2 | `/metrics` (JSON, `Authorization: Bearer <ADMIN_KEY>`): clients, sim step p50/p95, encode time, egress bytes/s, Decision calls/failures/p50/p95, breaker state, budget used. Encode time and egress are measured in the Phase 5 load test. |
+| NFR-2 | `/metrics` (JSON, `Authorization: Bearer <ADMIN_KEY>`): clients, sim step p50/p95, encode time, egress bytes/s, Decision calls/failures/p50/p95, breaker state, budget used. Encode time and egress are measured in the Phase 5 load test. 20 wrong keys from one IP in 10 minutes → 429 for the rest of that window. |
 | NFR-3 | Per phone: < 3 KB/s down, < 1 KB/s up on average |
 | NFR-4 | No secrets in client bundles or git history: CI secret scan (gitleaks) + grep of `dist/` |
 | NFR-5 | Public hosted rooms: rate-limit **room creation** (not joins); solo rooms only; Decision calls in public rooms share a global daily cap |
@@ -441,6 +441,14 @@ Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_S
 | OQ-9 | Terms check for publishing benchmark comparisons | Ron, before the article |
 
 ## 17. Changelog
+
+**v0.3** (from building Phases 3 and 4):
+- Balance, after the sweep and a playtest: tokens per rack 22 + 1.25·N; pickup 1.0 s; carry 3.5 m/s; Guardian 5 m/s (was 7), slower than a walking bug (6 m/s). Rules wins 43 / 57 / 45% at N = 20 / 100 / 300; Random 28 / 25 / 0%; a reboot-spam exploit brain 0% (BAL-5, G-5..G-7). Every knob lives in `TUNING`.
+- Brains: Rules row 2 judges the rack the firewall will actually lock (`firewall_target` in the view, from the sim). Threat HIGH = within 5 points of the win line (AI-5c). New guard baseline brain for the bench and tests, no presenter key (AI-4b).
+- HUD: bars at 28 px; the highlight follows the brain's pick, not the live action; the badge names the reason for any fallback; breaker state `off` when Decision isn't configured (AI-13).
+- Decision: each call's timeout covers getting the Entra ID token too (AI-10); one call in flight per room, across rounds (AI-9); lockstep stops the bench after 5 failures in a row (BENCH-4).
+- Operations: `/metrics` behind the presenter key, with a lockout (NFR-2); a local fake Decision server for tests (plumbing, not a model).
+- Still open: where the per-option probabilities sit in the response (issue #4); the parser accepts a map or a list of `{option, probability}` until a raw sample is saved.
 
 **v0.2** (from an independent review):
 - Balance: token scaling with N, pickup channel, carry slowdown, scaled zap/shockwave radii, reboot blocked near bugs, balance target + sweep (BAL-1..6, G-5..G-7, G-15).
