@@ -12,6 +12,7 @@ import { createAudio } from "./audio.ts";
 import { mountCoachCard } from "./coach-card.ts";
 import { HighlightTracker, type Highlights } from "./highlights.ts";
 import { createPlayer, createRecorder } from "./replay.ts";
+import { isBlip } from "./thought.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const KEY_STORE = "bs.presenterKey", ROOM_STORE = "bs.roomId";
@@ -157,11 +158,14 @@ async function main() {
       // with the reason, so the audience knows the AI didn't just get dumb.
       const chosen = String(state.brain).toUpperCase(), src = String(state.brainSource || state.brain || "").toUpperCase();
       const ms = state.guardian?.decisionMs ?? 0;
-      const why = FALLBACK_WHY[String(state.guardian?.breaker ?? "")] ?? "";
+      const breaker = String(state.guardian?.breaker ?? ""), why = FALLBACK_WHY[breaker] ?? "";
+      // A fallback tick with the breaker closed is a blip (first ticks of a round, an answer a moment late, or for a
+      // move that just got blocked): nothing failed, so no amber. Amber is for a real outage: open, budget, forced, off.
+      const blip = src === "FALLBACK" && isBlip(breaker);
       $("brain").textContent = src === chosen
         ? (src === "DECISION" && ms ? `${chosen} · ${ms} ms` : chosen)
-        : `${chosen} → ${src}${src === "FALLBACK" && why ? ` (${why})` : ""}`;
-      $("brain").className = "badge" + (src === "FALLBACK" ? " fallback" : "");
+        : blip ? (state.phase === "playing" ? `${chosen} · thinking…` : chosen) : `${chosen} → ${src}${src === "FALLBACK" && why ? ` (${why})` : ""}`;
+      $("brain").className = "badge" + (src === "FALLBACK" && !blip ? " fallback" : "");
       $("threat").textContent = String(state.guardian?.threat ?? "low").toUpperCase();
     }
     if (state.phase === "playing") { $("result").style.display = "none"; if (player.active) endReplay(false); }

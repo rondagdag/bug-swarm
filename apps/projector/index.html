@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
     <title>Bug Swarm vs. the Guardian</title>
     <style>
       :root { --k: 1; --ink: #f4f4f5; --quiet: #a1a1aa; --panel: rgba(9, 9, 11, 0.78); --accent: #56b4e9; --warn: #e69f00; }
@@ -13,7 +14,10 @@
       /* The HUD is laid out for 1920x1080 and scaled by --k (set from hud.ts: the window's size against
          1920x1080), so it takes the same share of the screen at 720p, 1080p and 4K and the arena framing holds.
          Each panel scales from the corner it is pinned to; the gap to the screen edge scales too. */
-      .hud.panel, #notice .panel, #result .panel { transform: scale(var(--k)); }
+      .hud.panel, #notice .panel { transform: scale(var(--k)); }
+      /* The results card scales with zoom, not transform: a transform leaves the layout box at full size, so the
+         card's real footprint overflowed and pushed it (and the Coach card beside it) into the stats panel. */
+      #resultBody { zoom: var(--k); }
       #top { top: calc(20px * var(--k)); left: calc(24px * var(--k)); transform-origin: top left; font-size: 28px; line-height: 1.35; }
       #top b { font-size: 34px; }
       #top .quiet { color: var(--quiet); font-size: 22px; }
@@ -127,8 +131,13 @@
       #result .tile .t { font-size: 18px; color: var(--quiet); font-weight: 700; }
       #result .tile .big { font-size: 30px; font-weight: 900; color: #F0E442; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       #result .tile .small { font-size: 17px; color: var(--ink); }
-      #result { inset: 0; display: none; align-items: center; justify-content: center; }
-      #result .panel { min-width: 640px; max-width: 900px; font-size: 26px; line-height: 1.45; padding: 28px 36px; }
+      /* Above every other HUD panel (they share z-index 2), on a dim backdrop, so the card never reads as tangled
+         with the presenter panel or the stats behind it at any window size. */
+      /* Cards sit below the stats and QR panels (top 390 design px), so they never cover the round numbers. */
+      #result { inset: 0; display: none; align-items: center; justify-content: center; z-index: 5; background: rgba(5, 6, 9, 0.55);
+        box-sizing: border-box; padding: calc(390px * var(--k)) calc(24px * var(--k)) calc(20px * var(--k)); }
+      #resultBody { background: rgba(9, 9, 11, 0.94); }
+      #resultBody { min-width: 640px; max-width: 900px; font-size: 26px; line-height: 1.45; padding: 28px 36px; }
       #result h2 { margin: 0 0 6px; font-size: 52px; }
       #result .won { color: #56B4E9; } #result .lost { color: #E69F00; }
       #result table { border-collapse: collapse; margin-top: 10px; width: 100%; }

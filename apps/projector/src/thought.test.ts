@@ -28,5 +28,11 @@ describe("thoughtFor", () => {
     expect(thoughtFor({ brain: "random", brainSource: "random", scoresKind: "uniform", guardian: g({ pick: "hunt" }) })!.head).toBe("🎲 Rolled HUNT · 1 in 3"));
   it("fallback says Decision is offline", () =>
     expect(thoughtFor({ brain: "decision", brainSource: "fallback", scoresKind: "pickOnly", guardian: g({ pick: "guard" }) })!.mood).toBe("fallback"));
+  it("a fallback tick with the breaker closed is a blip, not offline", () =>
+    expect(thoughtFor({ brain: "decision", brainSource: "fallback", scoresKind: "pickOnly", guardian: g({ pick: "guard", breaker: "closed" }) })).toEqual({ head: "🧠 Decision thinking… · rule says GUARD", rows: [], mood: "rule" }));
+  it("forced offline, open breaker or budget still say offline", () => {
+    for (const breaker of ["forced", "open", "half-open", "budget", "off"])
+      expect(thoughtFor({ brain: "decision", brainSource: "fallback", scoresKind: "pickOnly", guardian: g({ pick: "guard", breaker }) })!.mood).toBe("fallback");
+  });
   it("nothing before the first pick", () => expect(thoughtFor({ brain: "", brainSource: "", scoresKind: "", guardian: g({ pick: "" }) })).toBeNull());
 });
