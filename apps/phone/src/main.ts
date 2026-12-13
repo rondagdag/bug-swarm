@@ -3,6 +3,8 @@
  * or by room code while the presenter allows open join. Sends input on change, at most 10 Hz.
  */
 import { Client, type Room } from "@colyseus/sdk";
+import { screenDeg, stickToWorld } from "./chase.ts";
+import type { View3d } from "./view3d.ts";
 import { ASSIST_RADIUS_M, BUG_COLOR_NAMES, DASH_COOLDOWN_SECONDS, STAR_GOALS, assistInput, starsFor, type PhoneStatus } from "@bugswarm/shared";
 
 const MOVE_WORD: Record<string, string> = { hunt: "HUNTING", guard: "GUARDING", shockwave: "SHOCKWAVE", firewall: "FIREWALL", reboot: "REBOOTING" };
@@ -18,6 +20,8 @@ const serverUrl: string =
 const SHAPE_ICON: Record<string, string> = { sphere: "●", cube: "■", cone: "▲", ring: "◯" };
 const SHAPE_LABEL: Record<string, string> = { sphere: "circle", cube: "square", cone: "triangle", ring: "ring" };
 const RECONNECT_STORE = "bs.reconnect"; // lets a reload resume the seat the server holds for 30 s
+const VIEW3D_STORE = "bs.3d"; // the player's 3D choice on this phone (off by default, #68)
+const FORCE_3D = new URLSearchParams(location.search).has("3d"); // ?3d for testing; read before join() strips the query
 
 // In-app browsers (QR scanners, social apps) often break touch handling (PH-5).
 if (/FBAN|FBAV|Instagram|Line\/|LinkedInApp|Snapchat|Twitter|; wv\)/i.test(navigator.userAgent)) $("inApp").style.display = "block";
@@ -57,6 +61,7 @@ const submitBtn = $("codeForm").querySelector("button") as HTMLButtonElement;
 // ---------- playing ----------
 function play(room: Room) {
   show("sPlay");
+  let v3d: View3d | null = null;
   let status: PhoneStatus & { now: number } | null = null;
   let statusAt = 0;
 
@@ -112,7 +117,7 @@ function play(room: Room) {
   const saveSeat = () => sessionStorage.setItem(RECONNECT_STORE, room.reconnectionToken);
   saveSeat();
   r.onDrop?.(() => banner("Reconnecting…"));
-  r.onReconnect?.(() => { banner(null); saveSeat(); send(true); }); // resend input: the server zeroed it on drop
+  r.onReconnect?.(() => { banner(null); saveSeat(); send(true); if (v3d) room.send("view3d", { on: true }); }); // resend input: the server zeroed it on drop
   room.onLeave((code: number) => {
     sessionStorage.removeItem(RECONNECT_STORE);
     // The phone never calls leave(), so a consented close means the server ended the room.
@@ -209,7 +214,8 @@ function play(room: Room) {
       else if (aim.d <= ASSIST_RADIUS_M) html = steering() ? `rack ${Math.round(aim.d)} m<small>let go: 🧲 auto-grab</small>` : "🧲 auto-grab<small>walking you in…</small>";
       else html = `rack ${Math.round(aim.d)} m<small>follow the arrow</small>`;
     }
-    if (aim && (st === "go" || st === "carry")) $("arrow").style.transform = `rotate(${Math.atan2(aim.x, aim.z) * 180 / Math.PI}deg)`;
+    // In 3D the arrow points relative to the chase cam, so "up" means "straight ahead on screen".
+    if (aim && (st === "go" || st === "carry")) $("arrow").style.transform = `rotate(${screenDeg(aim.x, aim.z, v3d?.heading() ?? 0)}deg)`;
     if (card.dataset.s !== st) {
       card.dataset.s = st;
       if (st === "grab" && lastCard === "go") navigator.vibrate?.(15);
@@ -227,6 +233,7 @@ function play(room: Room) {
       ($("dash").querySelector(".cool") as HTMLElement).style.width = `${(left / (DASH_COOLDOWN_SECONDS * 1000)) * 100}%`;
       $("dash").classList.toggle("cooling", left > 0);
     }
+    if (v3d) $("fps").textContent = `${v3d.fps()} fps`;
     requestAnimationFrame(tickCooldown);
   };
   requestAnimationFrame(tickCooldown);
@@ -236,6 +243,14 @@ function play(room: Room) {
   const RADIUS = 70;
   let origin: { x: number; y: number } | null = null, pointerId = -1;
   let dx = 0, dz = 0, dashQueued = false, lastSent = { dx: 0, dz: 0 }, lastSendAt = 0;
+  // 3D (#68): the stick is relative to the chase cam. The camera heading is locked when you touch the stick,
+  // so pushing right walks right and the camera swings after you, instead of the two chasing each other in circles.
+  let stickH = 0;
+  const setStick = (x: number, y: number) => {
+    if (!v3d) { dx = x; dz = y; return; }
+    const w = stickToWorld(x, y, stickH);
+    dx = Math.max(-1, Math.min(1, w.dx)); dz = Math.max(-1, Math.min(1, w.dz));
+  };
 
   const send = (force = false) => {
     const now = performance.now();
@@ -263,6 +278,7 @@ function play(room: Room) {
     const r = stick.getBoundingClientRect();
     origin = { x: e.clientX - r.left, y: e.clientY - r.top };
     knob.style.left = `${origin.x}px`; knob.style.top = `${origin.y}px`; knob.style.opacity = "0.9";
+    stickH = v3d?.heading() ?? 0;
     wakeLock();
   });
   stick.addEventListener("pointermove", (e) => {
@@ -272,7 +288,7 @@ function play(room: Room) {
     const len = Math.hypot(x, y);
     if (len > RADIUS) { x = (x / len) * RADIUS; y = (y / len) * RADIUS; }
     knob.style.left = `${origin.x + x}px`; knob.style.top = `${origin.y + y}px`;
-    dx = x / RADIUS; dz = -y / RADIUS; // screen up = north (+z)
+    setStick(x / RADIUS, -y / RADIUS); // screen up = north (+z) in 2D, straight ahead in 3D
   });
   const release = (e: PointerEvent) => {
     if (e.pointerId !== pointerId) return;
@@ -291,14 +307,14 @@ function play(room: Room) {
     let x = 0, z = 0;
     for (const k of held) { x += KEY_DIR[k][0]; z += KEY_DIR[k][1]; }
     const len = Math.hypot(x, z) || 1;
-    dx = x / len; dz = z / len;
+    setStick(x / len, z / len);
     send(true);
   };
   stick.addEventListener("keydown", (e) => {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (!KEY_DIR[k]) return;
     e.preventDefault();
-    if (!held.has(k)) { held.add(k); applyKeys(); wakeLock(); }
+    if (!held.has(k)) { if (!held.size) stickH = v3d?.heading() ?? 0; held.add(k); applyKeys(); wakeLock(); }
   });
   stick.addEventListener("keyup", (e) => {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -312,6 +328,34 @@ function play(room: Room) {
   $("ping").addEventListener("click", () => room.send("ping"));
   $("reroll").addEventListener("click", () => room.send("reroll"));
   $("rally").addEventListener("click", () => { room.send("rally"); navigator.vibrate?.([20, 40, 20]); });
+
+  // ---------- optional 3D view (#68), off by default ----------
+  const btn3d = $("v3d") as HTMLButtonElement;
+  let loading3d = false;
+  const set3d = async (on: boolean) => {
+    if (loading3d || on === !!v3d) return;
+    btn3d.setAttribute("aria-pressed", String(on));
+    localStorage.setItem(VIEW3D_STORE, on ? "1" : "0");
+    if (!on) {
+      v3d?.dispose(); v3d = null;
+      document.body.classList.remove("v3d");
+      room.send("view3d", { on: false });
+      return;
+    }
+    loading3d = true;
+    try {
+      document.body.classList.add("v3d");
+      room.send("view3d", { on: true });
+      const { createView3d } = await import("./view3d.ts"); // Babylon loads only for players who turn 3D on
+      v3d = createView3d($("view3d") as HTMLCanvasElement, room, () => me.color);
+    } catch (e) {
+      console.warn("3D view failed, staying in 2D", e);
+      document.body.classList.remove("v3d"); btn3d.setAttribute("aria-pressed", "false");
+      room.send("view3d", { on: false });
+    } finally { loading3d = false; }
+  };
+  btn3d.addEventListener("click", () => set3d(!v3d));
+  if (localStorage.getItem(VIEW3D_STORE) === "1" || FORCE_3D) set3d(true);
 }
 
 // ---------- screen wake lock (PH-5) ----------

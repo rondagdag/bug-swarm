@@ -308,6 +308,7 @@ interface BrainResult {
 - **NET-6** **Phones receive no world state.** Implementation: Colyseus per-client state filtering (`StateView`, confirmed in Phase 1). Phones also receive the small top-level scalars (phase, timer, counts). Beyond that, a phone gets only:
   - `status` message at 5 Hz: `{ alive, respawnAt, carrying, channelPct, dashReadyAt, score, phase, timeLeft, nearRack }`
   - `you` message on join/reroll: `{ name, shape, color }`
+- **NET-6b** Optional phone 3D view (#68, off by default): a phone that turns it on also gets, through its own `StateView`, its own bug, the Guardian, the racks and the 24 nearest bugs within 14 m (they leave past 17 m), re-picked 4 times a second (`apps/server/src/rooms/near.ts`). Turning it off removes the bugs again. Inputs are unchanged (NET-8); the phone turns its camera-relative stick into world `{ dx, dz }`.
 - **NET-7** The projector receives the full `ArenaState` at 20 Hz. Positions are quantized: `int16` decimeters.
 
 ### 7.3 Synchronized state (projector only)
