@@ -134,6 +134,26 @@ else
 fi
 
 FQDN="$(az containerapp show -n "$APP" -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)"
+# Wait for the NEW revision to be running and healthy. In single-revision mode Azure keeps serving the
+# old revision while a new one crash-loops, so /health alone can pass on the old code.
+LATEST="$(az containerapp show -n "$APP" -g "$RG" --query properties.latestRevisionName -o tsv)"
+echo "==> Waiting for revision $LATEST to run (up to 5 min)"
+rev_ok=0
+for i in $(seq 1 30); do
+  curl -fsS -m 10 -o /dev/null "https://$FQDN/health" 2>/dev/null || true  # wake it if scaled to zero
+  read -r running health < <(az containerapp revision show -n "$APP" -g "$RG" --revision "$LATEST" \
+    --query "[properties.runningState, properties.healthState]" -o tsv | tr '\n' ' '; echo)
+  echo "   $LATEST: running=$running health=$health"
+  if [[ "$running" =~ ^Running && "$health" == "Healthy" ]]; then rev_ok=1; break; fi
+  [[ "$running" == "Failed" || "$running" == "Degraded" ]] && break
+  sleep 10
+done
+if [[ $rev_ok != 1 ]]; then
+  echo "!! New revision $LATEST is not healthy. Azure keeps serving the previous revision."
+  echo "   Logs: az containerapp logs show -n $APP -g $RG --revision $LATEST --tail 50"
+  exit 1
+fi
+
 echo "==> Health check"
 # The first request after a scale-to-zero wakes the app; that can take ~10-30 s.
 for i in 1 2 3 4 5 6 7 8 9; do curl -fsS -m 30 "https://$FQDN/health" && break; sleep 10; done
