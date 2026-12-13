@@ -448,8 +448,8 @@ Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_S
 | ID | Question | Resolved by |
 |---|---|---|
 | OQ-1 | Field name of per-option scores in Decision responses | **Resolved:** `answers.next_move.probabilities` (docs/results/phase0.md) |
-| OQ-2 | Decision p95 from Azure and from a home network | Phase 0 latency test |
-| OQ-3 | Does a 2nd question (`threat_level`) add latency? | Phase 0 (1 vs 2 questions) |
+| OQ-2 | Decision p95 from Azure and from a home network | **Resolved (home):** p95 196–206 ms → `BRAIN_TICK_MS=500` (docs/results/phase0.md) |
+| OQ-3 | Does a 2nd question (`threat_level`) add latency? | **Resolved:** +11 ms p95, but it shifts picks toward `guard`; keep `DECISION_ASK_THREAT=false` (docs/results/phase0.md) |
 | OQ-4 | Final game name | Ron |
 | OQ-5 | Plano date, crowd size, slot length; main-talk crowd size | Ron |
 | OQ-6 | Coach's Foundry chat model | Ron |
