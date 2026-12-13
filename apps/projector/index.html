@@ -27,6 +27,12 @@
       .badge.warn { background: var(--warn); color: #111; }
       .label.tag { transform: translate(-50%, -120%); font-size: 18px; padding: 2px 8px; }
       .label.tag.below { transform: translate(-50%, 25%); }
+      /* Game-feel pops (fx.ts): rise and fade over a world point. Under the HUD panels, like labels. */
+      .pop { position: fixed; z-index: 1; transform: translate(-50%, -50%); font-size: 30px; font-weight: 900; white-space: nowrap; pointer-events: none;
+        text-shadow: 0 2px 0 #000, 0 0 12px rgba(0,0,0,0.9); animation: pop 1.1s ease-out forwards; }
+      @keyframes pop { 0% { opacity: 0; transform: translate(-50%, -20%) scale(0.6); } 15% { opacity: 1; transform: translate(-50%, -60%) scale(1.15); }
+        70% { opacity: 1; transform: translate(-50%, -160%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -220%) scale(0.95); } }
+      @media (prefers-reduced-motion: reduce) { .pop { animation-duration: 0.01s; animation-delay: 0.9s; } }
       #stats { font-size: 26px; margin-top: 4px; }
       #timer { font-variant-numeric: tabular-nums; font-weight: 800; }
       #brainPanel { bottom: 20px; left: 24px; width: 600px; display: none; font-size: 28px; }

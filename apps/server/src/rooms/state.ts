@@ -44,6 +44,7 @@ export const Guardian = schema({
   firewallReadyAt: t.number().default(0),
   lastShockwaveAt: t.number().default(0),
   shockwaveRadius: t.float32().default(6),  // fixed at round start (BAL-3); drawn as the blast ring
+  zapRadius: t.float32().default(0),        // fixed at round start (BAL-2); drawn as the danger disc
   breaker: t.string().default(""),       // closed | open | half-open | budget | forced | off
   available: t.string().default(""),     // comma-separated actions the brain could pick this tick (blocked ones show "n/a")
   /** The brain's last pick. `action` can differ when the sim overrides it (e.g. reboot interrupted → guard). */

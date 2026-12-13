@@ -312,7 +312,7 @@ interface BrainResult {
 - `ArenaState`: `phase, round, brain, brainSource, scoresKind, optionSet, timeLeft, tokensTotal, tokensStolen, nBugs, locked, bugs (map), racks (array), guardian, roomCode, openJoin, budgetUsed, budgetCap`
 - `Bug`: `name, color, shape, xd, zd (int16 dm), carrying, channelPct, alive, respawnAt, score, pingUntil`
 - `Rack`: `id, xd, zd, tokens, tokensStart, firewalledUntil`
-- `Guardian`: `xd, zd, action, threat, pHunt, pGuard, pShockwave, pFirewall, pReboot, shockwaveReadyAt, firewallReadyAt, lastShockwaveAt, breaker, available, pick, decisionMs`
+- `Guardian`: `xd, zd, action, threat, pHunt, pGuard, pShockwave, pFirewall, pReboot, shockwaveReadyAt, firewallReadyAt, lastShockwaveAt, zapRadius, breaker, available, pick, decisionMs`
   - `breaker` is one of closed, open, half-open, budget, forced, off. `pick` is the brain's pick; `action` can differ after an override.
 
 ### 7.4 Messages
@@ -334,6 +334,7 @@ interface BrainResult {
 ## 8. Projector (big screen)
 
 - **PJ-1** Babylon.js scene: ground grid, 3 racks (height scales with tokens, labelled "LOCKED" when firewalled), exit port, the Guardian, bugs as small meshes with 8 colors × 4 shapes (32 identities), a token glow on carriers, a channel ring on bugs mid-pickup, and a ring effect on shockwave.
+- **PJ-1b** Game feel (presentation only, read from state diffs, no sim change): a pickup flashes the rack cap and flies a token to the bug, carriers get a big bobbing gold orb and a ground halo, a delivery flies the token into the exit with a burst and "+1 Name", a zap throws sparks and flies a dropped token home. A faint red disc shows the Guardian's zap radius. The camera shakes briefly on shockwaves. The phone turns gold while carrying, with "GOT ONE!", "STOLEN! +1" and "ZAPPED!" flashes and distinct buzz patterns.
 - **PJ-2** Positions are interpolated between patches for smooth 60 fps.
 - **PJ-3** HUD (HTML overlay, high contrast, ≥ 28 px body text at 1080p):
   - Round, brain, option set, timer, tokens kept %.
