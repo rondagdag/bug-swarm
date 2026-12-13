@@ -17,6 +17,13 @@
 #   AZURE_ENDPOINT=https://<name>.services.ai.azure.com   DEPLOYMENT_NAME=<deployment>
 #   DECISION_ROLE="Cognitive Services User"
 # Without the Decision settings the game still runs; key 3 plays Rules and shows FALLBACK.
+#
+# Coach (SPEC §6, optional): a second app, internal ingress only, 0..1 replicas, managed identity.
+#   COACH_DEPLOY=1 (default; 0 skips it)   COACH_APP=bug-swarm-coach
+#   COACH_DEPLOYMENT=<chat deployment, e.g. gpt-4.1-mini>  (empty = scripted model, no Azure cost)
+#   COACH_ROLE="Cognitive Services OpenAI User" (granted on DECISION_RESOURCE_ID)
+#   COACH_DECIDE_SECONDS=0   (game setting, default 0 here = no time limit on A / X; the server's own default is 30)
+# A failed Coach step never fails the game deploy: the game shows its offline summary instead.
 set -euo pipefail
 
 RG="${RG:-bug-swarm-rg}"
@@ -24,6 +31,9 @@ APP="${APP:-bug-swarm}"
 ENV_NAME="${ENV_NAME:-bug-swarm-env}"
 LOCATION="${LOCATION:-eastus2}"
 DECISION_ROLE="${DECISION_ROLE:-Cognitive Services User}"
+COACH_DEPLOY="${COACH_DEPLOY:-1}"
+COACH_APP="${COACH_APP:-bug-swarm-coach}"
+COACH_ROLE="${COACH_ROLE:-Cognitive Services OpenAI User}"
 ROTATE=0; [[ "${1:-}" == "--rotate" ]] && ROTATE=1
 
 cd "$(dirname "$0")/.."
@@ -56,6 +66,9 @@ ENV_VARS=(ADMIN_KEY=secretref:admin-key JOIN_SECRET=secretref:join-secret
   PHONE_URL= TRUST_PROXY=1 LOG_DIR=logs)
 [[ -n "${AZURE_ENDPOINT:-}" ]] && ENV_VARS+=(AZURE_ENDPOINT="$AZURE_ENDPOINT")
 [[ -n "${DEPLOYMENT_NAME:-}" ]] && ENV_VARS+=(DEPLOYMENT_NAME="$DEPLOYMENT_NAME")
+# Coach approve window in seconds. Stage default 0: the proposal waits for A / X / the next round,
+# because talks put slides between a round and the approve. Set e.g. 30 for unattended play.
+ENV_VARS+=(COACH_DECIDE_SECONDS="${COACH_DECIDE_SECONDS:-0}")
 echo "==> Applying settings (0-1 replicas, scale to zero when idle, 1 vCPU / 2 GiB)"
 az containerapp update -n "$APP" -g "$RG" -o none \
   --min-replicas 0 --max-replicas 1 --cpu 1.0 --memory 2.0Gi \
@@ -70,6 +83,54 @@ if [[ -n "${DECISION_RESOURCE_ID:-}" ]]; then
     --role "$DECISION_ROLE" --scope "$DECISION_RESOURCE_ID" -o none 2>/dev/null \
     || echo "   (role already assigned, or you lack rights to assign it: ask an Owner)"
   echo "   Role assignments can take a few minutes to apply."
+fi
+
+# 5. Coach: its own app, reachable only from inside the environment. Optional and non-fatal.
+deploy_coach() {
+  local coach_exists=0 key principal fqdn
+  az containerapp show -n "$COACH_APP" -g "$RG" >/dev/null 2>&1 && coach_exists=1
+  echo "==> Coach: building apps/coach and deploying '$COACH_APP' (internal ingress)"
+  az containerapp up -n "$COACH_APP" -g "$RG" --environment "$ENV_NAME" -l "$LOCATION" \
+    --source apps/coach --ingress internal --target-port 8080 || return 1
+
+  # Shared secret between the game and the Coach: new on first deploy or --rotate, else reuse.
+  if [[ $coach_exists == 0 || $ROTATE == 1 ]]; then key="$(openssl rand -hex 24)"
+  else key="$(az containerapp secret show -n "$COACH_APP" -g "$RG" --secret-name coach-key --query value -o tsv 2>/dev/null || true)"
+       [[ -n "$key" ]] || key="$(openssl rand -hex 24)"
+  fi
+  az containerapp secret set -n "$COACH_APP" -g "$RG" -o none --secrets coach-key="$key" || return 1
+
+  local cvars=(COACH_KEY=secretref:coach-key COACH_PORT=8080)
+  if [[ -n "${COACH_DEPLOYMENT:-}" && -n "${AZURE_ENDPOINT:-}" ]]; then
+    cvars+=(COACH_MODE=azure COACH_DEPLOYMENT="$COACH_DEPLOYMENT" COACH_AZURE_ENDPOINT="$AZURE_ENDPOINT")
+  else
+    cvars+=(COACH_MODE=scripted)
+    echo "   No COACH_DEPLOYMENT (or AZURE_ENDPOINT): the Coach runs its scripted model (no Azure calls)."
+  fi
+  # 0..1 replicas: scale to zero when idle. The game server wakes it at each round start.
+  az containerapp update -n "$COACH_APP" -g "$RG" -o none \
+    --min-replicas 0 --max-replicas 1 --cpu 0.5 --memory 1.0Gi \
+    --scale-rule-name http-wake --scale-rule-type http --scale-rule-http-concurrency 20 \
+    --set-env-vars "${cvars[@]}" || return 1
+
+  if [[ -n "${COACH_DEPLOYMENT:-}" && -n "${DECISION_RESOURCE_ID:-}" ]]; then
+    echo "   Managed identity -> '$COACH_ROLE' on the model's resource"
+    principal="$(az containerapp identity assign -n "$COACH_APP" -g "$RG" --system-assigned --query principalId -o tsv)" || return 1
+    az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
+      --role "$COACH_ROLE" --scope "$DECISION_RESOURCE_ID" -o none 2>/dev/null \
+      || echo "   (role already assigned, or you lack rights to assign it: ask an Owner)"
+  fi
+
+  fqdn="$(az containerapp show -n "$COACH_APP" -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)" || return 1
+  echo "   Pointing the game at https://$fqdn"
+  az containerapp secret set -n "$APP" -g "$RG" -o none --secrets coach-key="$key" || return 1
+  az containerapp update -n "$APP" -g "$RG" -o none \
+    --set-env-vars COACH_URL="https://$fqdn" COACH_KEY=secretref:coach-key || return 1
+}
+if [[ "$COACH_DEPLOY" == "1" && -f apps/coach/Dockerfile ]]; then
+  deploy_coach || echo "!! Coach step failed. The game is deployed and shows the offline summary after each round."
+else
+  echo "==> Coach: skipped (COACH_DEPLOY=$COACH_DEPLOY)"
 fi
 
 FQDN="$(az containerapp show -n "$APP" -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)"

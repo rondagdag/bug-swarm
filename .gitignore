@@ -6,3 +6,6 @@ bin/
 obj/
 .DS_Store
 logs/
+.venv/
+__pycache__/
+.pytest_cache/

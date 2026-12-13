@@ -193,8 +193,23 @@ export interface RoundResult {
   topThieves: { name: string; score: number; stars: number }[];
 }
 
-export interface CoachProposal { kind: "criteria" | "instructions"; action?: Action; before: string; after: string }
-export interface CoachMsg { round: number; text: string; source: "coach" | "offline"; proposal: CoachProposal | null }
+export interface CoachProposal { kind: "criteria" | "instructions"; action?: Action; before: string; after: string; why?: string }
+/** One tool call the Coach agent made (Agent Framework harness), for the projector's trace strip. */
+export interface CoachTraceStep { tool: string; note: string }
+/**
+ * `thinking`: sent at round end while the Coach works. `coach`: the agent's review.
+ * `offline`: the server's own summary (Coach down, slow or not configured, CO-4).
+ */
+export interface CoachMsg {
+  round: number; text: string; source: "thinking" | "coach" | "offline"; proposal: CoachProposal | null;
+  trace?: CoachTraceStep[]; model?: string; ms?: number;
+  /** With a proposal: ms left before the server keeps the current wording on its own (CO-5). Absent = no time limit. */
+  decideInMs?: number;
+}
+/** Default time the presenter has to press A or X (server: COACH_DECIDE_SECONDS, 0 = wait for an answer). */
+export const COACH_DECIDE_MS = 30_000; // the highlight replay plays first, so leave room
+/** Sent after the presenter approves (A) or rejects (X) a proposal (CO-5). */
+export interface CoachDecisionMsg { approved: boolean; optionSet: string; round: number; /** true when time ran out */ auto?: boolean }
 
 // ---------- identity (no free text; no real first names) ----------
 const ADJ = [
