@@ -31,6 +31,7 @@
       .badge.warn { background: var(--warn); color: #111; }
       .label.tag { transform: translate(-50%, -120%); font-size: calc(18px * var(--k)); padding: calc(2px * var(--k)) calc(8px * var(--k)); }
       .label.tag.below { transform: translate(-50%, 25%); }
+      .label.tag.pct { font-size: calc(14px * var(--k)); padding: calc(1px * var(--k)) calc(6px * var(--k)); background: rgba(0,0,0,0.55); }
       /* Game-feel pops (fx.ts): rise and fade over a world point. Under the HUD panels, like labels. */
       .pop { position: fixed; z-index: 1; transform: translate(-50%, -50%); font-size: calc(30px * var(--k)); font-weight: 900; white-space: nowrap; pointer-events: none;
         text-shadow: 0 2px 0 #000, 0 0 12px rgba(0,0,0,0.9); animation: pop 1.1s ease-out forwards; }
@@ -109,6 +110,7 @@
       <div><kbd>Q</kbd>Show / hide QR</div>
       <div><kbd>P</kbd>Hide this panel</div>
       <div><kbd>M</kbd>Sound: <span id="pSound">on</span></div>
+      <div><kbd>C</kbd>Camera home · <kbd>H</kbd>Holiday skin</div>
       <div>Decision: <span id="pDecision">…</span></div>
       <div><kbd>O</kbd>Force offline: <span id="pOffline">off</span></div>
       <div><kbd>B</kbd>Raise budget +1,000: <span id="pBudget">0 / 0</span> calls</div>

@@ -34,6 +34,27 @@ npm run dev              # then open http://localhost:5173/#k=<ADMIN_KEY>
 
 Phones, spectators, tests and cloud deploy: [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
+## The big screen at a glance
+
+Everything is a chunky toy model built in code from Babylon.js shapes (no asset files): `apps/projector/src/models.ts`.
+
+- **Towers** are server cabinets with 20 gold token lights. One light goes dark per 5% stolen, and the small % beside each tower says how full it is.
+- **Bugs** are beetles in their player's colour, with their shape (ball, cube, cone, ring) on their back. Bots are grey and smaller.
+- **Carriers** hold a gold coin over their head and leave a gold trail to the exit. **Zapped** bugs flip onto their back, spark and shrink away until they respawn.
+- **The Guardian** is a robot that acts out its move. Its visor, chest and belt, and its move tag, take the move's colour (`apps/projector/src/actions.ts`). The floor circle is always red: that's its zap range.
+
+| Move | Colour | What you see |
+|---|---|---|
+| 🛡 Guard | blue | stands at a tower, arms up, blue shield dome |
+| 🎯 Hunt | red | red searchlight sweeping ahead of it |
+| 💥 Shockwave | yellow | crouches, flashes white, yellow blast ring |
+| 🔧 Reboot | green | kneels, green beams pour tokens into the emptiest tower |
+| 🔥 Firewall | orange | points at a tower; an orange wall rises around it while it's locked |
+
+**Camera:** in the lobby it slowly orbits, and you can drag it with the mouse. It snaps back to the game view when a round starts. `C` sends it home and stops the orbit.
+
+**Holiday skin 🎄:** press `H` (or open `/screen/?theme=holiday`). Gremlins of Christmas: grumpy green gremlins in Santa hats steal wrapped presents from present-stack towers, guarded by a Santa-bot, in the snow, with sleigh bells. It's draw only: the sim, the bench and the rules are the same.
+
 ## Phase 0 spike
 
 Phase 0 checks whether Microsoft Decision is fast and sensible enough before any game code depends on it:

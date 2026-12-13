@@ -3,10 +3,10 @@
  * ship or license. The projector is the room's speaker; phones stay silent and buzz instead.
  * Browsers only start audio after a user gesture, so `unlock()` runs on the presenter's first key or click.
  */
-export type Sfx = "pickup" | "deliver" | "zap" | "shockwave" | "firewall" | "tick" | "start" | "win" | "lose" | "rally";
+export type Sfx = "pickup" | "deliver" | "zap" | "shockwave" | "firewall" | "tick" | "start" | "win" | "lose" | "rally" | "bells";
 
 /** Per-sound throttle (ms) and volume, so a 300-bug crowd sounds busy, not like a wall of noise. */
-const GAP: Record<Sfx, number> = { pickup: 70, deliver: 90, zap: 60, shockwave: 300, firewall: 300, tick: 400, start: 1000, win: 1000, lose: 1000, rally: 250 };
+const GAP: Record<Sfx, number> = { pickup: 70, deliver: 90, zap: 60, shockwave: 300, firewall: 300, tick: 400, start: 1000, win: 1000, lose: 1000, rally: 250, bells: 140 };
 const MUTE_STORE = "bs.muted";
 
 export interface Audio {
@@ -79,6 +79,11 @@ export function createAudio(make?: () => BaseAudioContext): Audio {
     // A two-tone lock buzz.
     firewall: (t) => { tone("square", 220, 220, t, 0.12, 0.12); tone("square", 165, 165, t + 0.13, 0.18, 0.12); },
     tick: (t) => tone("sine", 1500, 1500, t, 0.05, 0.12),
+    // Sleigh bells (holiday skin): a quick shake of bright, slightly detuned pings over a hiss.
+    bells: (t, v) => {
+      for (let i = 0; i < 5; i++) { const f = 2400 + ((i * 337) % 900); tone("sine", f, f, t + i * 0.035, 0.18, 0.07 * v); tone("triangle", f * 1.51, f * 1.51, t + i * 0.035, 0.1, 0.03 * v); }
+      noise(t, 0.2, 0.05 * v, 9000, 0.8, "highpass");
+    },
     // A two-blast horn: "follow me!"
     rally: (t) => { tone("sawtooth", 392, 392, t, 0.12, 0.12); tone("sawtooth", 523, 523, t + 0.14, 0.2, 0.14); },
     start: (t) => [523, 659, 784, 1046].forEach((f, i) => tone("triangle", f, f, t + i * 0.09, 0.18, 0.2)),

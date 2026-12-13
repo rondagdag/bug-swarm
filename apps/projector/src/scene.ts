@@ -20,8 +20,13 @@ import { createFx } from "./fx.ts";
 import type { Audio } from "./audio.ts";
 import { spread, type Spot } from "./spread.ts";
 import { detectEvent, nearestRack, type BugSnap } from "./fx-events.ts";
+import { buildBeetleKit, buildTower, buildTowerKit, dressBeetle, disposeBeetle, setBeetleTheme, setTowerLights, lightsFor, angleTo, yawFor, TOWER_TOP, type BeetleParts, type Shape } from "./models.ts";
+import { createRobot } from "./robot.ts";
+import { actionColor, actionTag } from "./actions.ts";
+import { createSnow, createTrail } from "./trail.ts";
+import { getTheme, onTheme, toggleTheme } from "./theme.ts";
+import { RESPAWN_SECONDS } from "@bugswarm/shared";
 
-type Shape = "sphere" | "cube" | "cone" | "ring";
 interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number }
 
 export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
@@ -31,13 +36,51 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
 
   // Looking north from behind the exit, so racks sit at the top of the screen.
   const cameraTarget = new Vector3(0, 0, -2.5);
-  const camera = new ArcRotateCamera("cam", -Math.PI / 2, 0.62, 60, cameraTarget.clone(), scene);
+  // A 3/4 view: low enough to see the robot's and towers' sides, high enough to see the whole floor.
+  const HOME_ALPHA = -Math.PI / 2, HOME_BETA = 0.72;
+  const camera = new ArcRotateCamera("cam", HOME_ALPHA, HOME_BETA, 60, cameraTarget.clone(), scene);
   camera.inputs.clear();
   // Keep the arena (and the spawn line) out from under the HUD panels at any window size.
   // CSS pixels throughout. The HUD scale is set first, so the panels' rects are final when the fit reads them.
   let framing: Framing;
-  const frame = () => { const w = window.innerWidth, h = window.innerHeight; applyHudScale(w, h); framing = fitCamera(camera, w, h, reservedBoxes(w, h), cameraTarget); };
+  const frame = () => {
+    // Fit from the home angle (the lobby orbit may have the camera elsewhere), then put the orbit back.
+    const a = camera.alpha, b = camera.beta;
+    camera.alpha = HOME_ALPHA; camera.beta = HOME_BETA;
+    const w = window.innerWidth, h = window.innerHeight; applyHudScale(w, h); framing = fitCamera(camera, w, h, reservedBoxes(w, h), cameraTarget);
+    camera.alpha = a; camera.beta = b;
+  };
   frame();
+
+  // Lobby: the camera slowly orbits and can be dragged; a round snaps it back to the home view. C resets it.
+  let autoOrbit = true, dragging = false, lastDrag = -1e9, lastX = 0, lastY = 0, orbitHome = false;
+  canvas.addEventListener("pointerdown", (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; lastDrag = performance.now(); });
+  window.addEventListener("pointerup", () => { dragging = false; lastDrag = performance.now(); });
+  window.addEventListener("pointermove", (e) => {
+    if (!dragging || !orbitFree) return;
+    autoOrbit = true; orbitHome = false;
+    camera.alpha -= (e.clientX - lastX) * 0.006;
+    camera.beta = Math.min(1.25, Math.max(0.35, camera.beta - (e.clientY - lastY) * 0.004));
+    lastX = e.clientX; lastY = e.clientY; lastDrag = performance.now();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === "c") { orbitHome = true; autoOrbit = false; } // home, and stay there until someone drags
+    if (k === "h") toggleTheme();
+  });
+  let orbitFree = false;
+  function orbit(lobby: boolean, now: number, dt: number) {
+    orbitFree = lobby;
+    const idle = now - lastDrag > 4000;
+    if (lobby && autoOrbit && !orbitHome && !dragging && idle) camera.alpha += dt * 0.1;
+    if (!lobby || orbitHome) {
+      const k = 1 - Math.exp(-dt * 4);
+      camera.alpha += angleTo(camera.alpha, HOME_ALPHA) * k;
+      camera.beta += (HOME_BETA - camera.beta) * k;
+      if (Math.abs(angleTo(camera.alpha, HOME_ALPHA)) < 0.002 && Math.abs(camera.beta - HOME_BETA) < 0.002) orbitHome = false;
+    }
+  }
   new HemisphericLight("sky", new Vector3(0, 1, 0), scene).intensity = 0.75;
   const sun = new DirectionalLight("sun", new Vector3(-0.4, -1, 0.6), scene);
   sun.intensity = 0.55;
@@ -61,17 +104,18 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const grid = MeshBuilder.CreateLineSystem("grid", { lines: gridPts }, scene);
   grid.color = new Color3(0.16, 0.18, 0.23);
 
-  // Racks: the box height shows tokens left; the cap glows blue, or red while LOCKED (firewall).
-  const RACK_H = 3.2;
-  const rackMat = mat("rack", "#3f4654"), capMat = mat("cap", "#56B4E9", 0.6), lockedMat = mat("locked", "#D55E00", 0.8);
+  // Racks are server towers (models.ts): a column of gold token lights goes dark as tokens are stolen.
+  // The cap on top glows blue, or red while LOCKED (firewall); robot.ts raises the orange wall.
+  const capMat = mat("cap", "#56B4E9", 0.6), lockedMat = mat("locked", "#D55E00", 0.8);
+  const towerKit = buildTowerKit(scene);
   const racks = RACKS.map((r) => {
-    const box = MeshBuilder.CreateBox(r.id, { width: 2.4, depth: 1.4, height: RACK_H }, scene);
-    box.position.set(r.x, RACK_H / 2, r.z);
-    box.material = rackMat;
-    const cap = MeshBuilder.CreateBox(`${r.id}-cap`, { width: 2.5, depth: 1.5, height: 0.15 }, scene);
-    cap.position.set(r.x, RACK_H + 0.05, r.z);
+    const tower = buildTower(scene, towerKit, r.id, r.x, r.z);
+    const cap = MeshBuilder.CreateBox(`${r.id}-cap`, { width: 3.5, depth: 2.3, height: 0.2 }, scene);
+    cap.position.set(r.x, TOWER_TOP + 0.1, r.z);
     cap.material = capMat;
-    return { box, cap, frac: 1, label: null as HTMLDivElement | null, bumpAt: -1e9, arrow: "", locked: false };
+    // Beside the tower, half way up, for the small % label (its front is where the bugs crowd).
+    const foot = new Vector3(r.x + 2.3, TOWER_TOP * 0.55, r.z);
+    return { tower, cap, foot, frac: 1, label: null as HTMLDivElement | null, pct: null as HTMLDivElement | null, bumpAt: -1e9, arrow: "", locked: false };
   });
 
   // Exit port.
@@ -82,13 +126,9 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const exitIdle = Color3.FromHexString("#009E73").scale(0.7), exitHot = Color3.FromHexString("#2bffb0");
   let exitBumpAt = -1e9;
 
-  // Guardian (placeholder body; actions arrive in Phase 2).
-  const guardian = MeshBuilder.CreateCylinder("guardian", { height: 2.6, diameterTop: 1.6, diameterBottom: 2.4, tessellation: 8 }, scene);
-  guardian.position.set(0, 1.3, 4);
-  const threatMats: Record<string, StandardMaterial> = {
-    low: mat("g-low", "#0072B2", 0.25), medium: mat("g-med", "#E69F00", 0.3), high: mat("g-high", "#D55E00", 0.45),
-  };
-  guardian.material = threatMats.low;
+  // Guardian: a toy robot that acts out its move (robot.ts).
+  const robot = createRobot(scene);
+  const guardian = robot.model.root; // eased toward the synced spot by robot.update()
   let guardianLabel: HTMLDivElement | null = null;
 
   // Shockwave blast ring (G-13).
@@ -98,37 +138,25 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   blast.setEnabled(false);
   let lastShock = -1, blastStart = -1, blastRadius = 6;
 
-  // Zap range on the floor (G-9): a faint red disc under the Guardian, so dodging is readable.
-  const zapDisc = MeshBuilder.CreateDisc("zapDisc", { radius: 1, tessellation: 48 }, scene);
-  zapDisc.rotation.x = Math.PI / 2;
-  const zapDiscMat = mat("zapDisc", "#D55E00", 0.6);
-  zapDiscMat.alpha = 0.22;
-  zapDisc.material = zapDiscMat;
-  const zapEdge = MeshBuilder.CreateTorus("zapEdge", { diameter: 2, thickness: 0.1, tessellation: 64 }, scene);
-  zapEdge.material = mat("zapEdge", "#D55E00", 0.9);
-  zapDisc.isPickable = zapEdge.isPickable = false;
-
   const fx = createFx(scene);
+  const trail = createTrail(scene);
+  const snow = createSnow(scene);
   let wasPlaying = false;
   let shakeNow = Vector3.Zero();
 
-  const tokenMat = mat("token", "#F0E442", 0.9);
   const haloMat = mat("halo", "#F0E442", 1);
   const channelMat = mat("channel", "#ffffff", 0.9);
 
-  // Bug templates per shape, materials per color.
-  const templates: Record<Shape, Mesh> = {
-    sphere: MeshBuilder.CreateSphere("t-sphere", { diameter: 0.9, segments: 8 }, scene),
-    cube: MeshBuilder.CreateBox("t-cube", { size: 0.8 }, scene),
-    cone: MeshBuilder.CreateCylinder("t-cone", { height: 1, diameterTop: 0, diameterBottom: 0.95, tessellation: 10 }, scene),
-    ring: MeshBuilder.CreateTorus("t-ring", { diameter: 0.9, thickness: 0.28, tessellation: 16 }, scene),
-  };
-  for (const t of Object.values(templates)) t.setEnabled(false);
+  // Bugs are beetles (models.ts): a shell per bug in the player's colour, instanced head, legs and shape emblem.
+  const beetles = buildBeetleKit(scene);
   const colorMats = new Map<string, StandardMaterial>();
   const colorMat = (hex: string) => {
-    if (!colorMats.has(hex)) colorMats.set(hex, mat(`c-${hex}`, hex || "#ffffff", 0.35));
+    if (!colorMats.has(hex)) colorMats.set(hex, mat(`c-${hex}`, hex || "#ffffff", 0.3));
     return colorMats.get(hex)!;
   };
+  /** Per-bug extras kept beside View: instanced parts, facing, zap flip. */
+  interface Look { parts: BeetleParts; yaw: number; px: number; pz: number; speed: number; deadAt: number; lastCrumb: number }
+  const looks = new Map<string, Look>();
 
   const views = new Map<string, View>();
   const project = (p: Vector3) =>
@@ -159,10 +187,12 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       fx.burst(rk.cap.position, "gold", human ? 12 : 4, 5);
       if (human) fx.pop(at.add(new Vector3(0, 0, -1.6)), "GOT ONE!", "#F0E442", toCss);
       audio?.play("pickup", { quiet: !human });
+      if (holiday) audio?.play("bells", { quiet: !human });
     } else if (ev === "deliver") {
       fx.fly(at.add(new Vector3(0, 1.5, 0)), new Vector3(EXIT.x, 0.4, EXIT.z), 240, () => {
         exitBumpAt = performance.now();
         audio?.play("deliver", { quiet: !human });
+        if (holiday) audio?.play("bells");
         fx.burst(new Vector3(EXIT.x, 0.6, EXIT.z), "gold", human ? 22 : 8, 8);
         fx.ring(new Vector3(EXIT.x, 0, EXIT.z), human ? 5 : 3, "green", 550);
       });
@@ -180,6 +210,26 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     }
   }
 
+  // ---------- skins (theme.ts): classic data center, or Gremlins of Christmas ----------
+  const exitClassic = { idle: exitIdle.clone(), hot: exitHot.clone() };
+  let holiday = false;
+  onTheme((t) => {
+    holiday = t === "holiday";
+    scene.clearColor = holiday ? new Color4(0.03, 0.05, 0.11, 1) : new Color4(0.043, 0.051, 0.071, 1);
+    (ground.material as StandardMaterial).diffuseColor = Color3.FromHexString(holiday ? "#2b3a55" : "#15181f");
+    grid.color = holiday ? new Color3(0.36, 0.45, 0.6) : new Color3(0.16, 0.18, 0.23);
+    snow.setEnabled(holiday);
+    trail.setHoliday(holiday);
+    robot.setHoliday(holiday);
+    for (const rk of racks) { rk.tower.cabinet.setEnabled(!holiday); rk.tower.presents.setEnabled(holiday); }
+    exitIdle.copyFrom(holiday ? Color3.FromHexString("#C8102E").scale(0.7) : exitClassic.idle);
+    exitHot.copyFrom(holiday ? Color3.FromHexString("#ff5a6e") : exitClassic.hot);
+    for (const [id, v] of views) {
+      const lk = looks.get(id); if (lk) setBeetleTheme(lk.parts, holiday);
+      v.token.isVisible = !holiday; v.token.getChildMeshes()[0]?.setEnabled(holiday);
+    }
+  });
+
   function sync(state: any, dtSec: number, nowMs: number) {
     const seen = new Set<string>();
     const playing = state?.phase === "playing";
@@ -193,17 +243,23 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     state?.bugs?.forEach((bug: any, id: string) => {
       seen.add(id);
       let v = views.get(id);
-      const shape = (bug.shape as Shape) in templates ? (bug.shape as Shape) : "sphere";
+      const shape = (bug.shape as Shape) in beetles.emblem ? (bug.shape as Shape) : "sphere";
       if (!v || v.shape !== shape) {
-        // New bug, or a reroll changed its shape: (re)build the mesh where the old one stood.
-        const mesh = templates[shape].clone(`bug-${id}`)!;
+        // New bug, or a reroll changed its shape: (re)build the beetle where the old one stood.
+        // The shell is the bug's mesh; head, legs and the shape emblem on its back hang off it.
+        const mesh = beetles.shell.clone(`bug-${id}`)!;
         mesh.setEnabled(true);
+        const old = looks.get(id);
+        if (old) disposeBeetle(old.parts);
+        looks.set(id, { parts: dressBeetle(beetles, mesh, shape, getTheme() === "holiday"), yaw: 0, px: bug.xd / 10, pz: bug.zd / 10, speed: 0, deadAt: 0, lastCrumb: 0 });
         if (v) { mesh.position.copyFrom(v.mesh.position); v.mesh.dispose(); v.mesh = mesh; v.shape = shape; }
         else {
-          mesh.position.set(bug.xd / 10, 0.5, bug.zd / 10);
-          // A big, bobbing gold orb and a ground halo, so a carrier reads from the back of the room.
-          const token = MeshBuilder.CreateSphere(`tok-${id}`, { diameter: 0.85, segments: 8 }, scene);
-          token.material = tokenMat; token.setEnabled(false);
+          mesh.position.set(bug.xd / 10, 0, bug.zd / 10);
+          // A spinning gold coin held over its head (a wrapped present in the holiday skin) and a ground halo.
+          const token = beetles.coin.clone(`tok-${id}`)!;
+          const gift = beetles.gift.clone(`gift-${id}`)!; gift.parent = token;
+          gift.setEnabled(getTheme() === "holiday"); token.isVisible = getTheme() !== "holiday";
+          token.setEnabled(false);
           const channel = MeshBuilder.CreateTorus(`ch-${id}`, { diameter: 1.4, thickness: 0.08, tessellation: 24 }, scene);
           channel.material = channelMat; channel.setEnabled(false);
           const halo = MeshBuilder.CreateTorus(`halo-${id}`, { diameter: 1.7, thickness: 0.12, tessellation: 24 }, scene);
@@ -221,21 +277,45 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       // Drawn a little apart from overlapping bugs (spread.ts); the true spot is tx, tz.
       v.spot.x = tx; v.spot.z = tz; v.spot.r = (bug.bot ? 0.36 : 0.48) * (bug.carrying ? 1.6 : 1); // carriers make room for their halo
       if (bug.alive !== false) crowd.push(v.spot); else { v.spot.ox = 0; v.spot.oz = 0; }
-      v.mesh.position.x += (tx + v.spot.ox - v.mesh.position.x) * ease;
-      v.mesh.position.z += (tz + v.spot.oz - v.mesh.position.z) * ease;
-      v.mesh.rotation.y += dtSec * 1.5;
-      // Zapped bugs vanish until they respawn; carriers show a token; a ring fills while grabbing (G-7..G-9).
-      v.mesh.setEnabled(bug.alive !== false);
-      const carrying = bug.alive !== false && !!bug.carrying;
+      const look = looks.get(id)!;
+      const alive = bug.alive !== false;
+      if (alive) {
+        // Back from a zap: pop up at the spawn line instead of sliding across the arena.
+        if (look.deadAt) { v.mesh.position.x = tx; v.mesh.position.z = tz; look.deadAt = 0; v.mesh.rotation.z = 0; v.mesh.position.y = 0; }
+        v.mesh.position.x += (tx + v.spot.ox - v.mesh.position.x) * ease;
+        v.mesh.position.z += (tz + v.spot.oz - v.mesh.position.z) * ease;
+      } else if (!look.deadAt) look.deadAt = nowMs;
+      // Face where it is walking; legs scuttle with speed.
+      const vx = (v.mesh.position.x - look.px) / Math.max(dtSec, 1e-3), vz = (v.mesh.position.z - look.pz) / Math.max(dtSec, 1e-3);
+      look.px = v.mesh.position.x; look.pz = v.mesh.position.z;
+      look.speed += (Math.hypot(vx, vz) - look.speed) * (1 - Math.exp(-dtSec * 8));
+      if (alive && look.speed > 0.6) look.yaw += angleTo(look.yaw, yawFor(vx, vz)) * (1 - Math.exp(-dtSec * 12));
+      v.mesh.rotation.y = look.yaw;
+      const wig = Math.min(1, look.speed / 4) * Math.sin(nowMs / 45 + v.spot.x);
+      look.parts.legL.rotation.y = 0.35 * wig; look.parts.legR.rotation.y = -0.35 * wig;
+      // Zapped: flips onto its back, sparks, and shrinks away until it respawns (RESPAWN_SECONDS).
+      const deadFor = look.deadAt ? (nowMs - look.deadAt) / 1000 : 0;
+      v.mesh.setEnabled(alive || deadFor < RESPAWN_SECONDS);
+      if (!alive) {
+        const flip = Math.min(1, deadFor / 0.25);
+        v.mesh.rotation.z = Math.PI * flip;
+        v.mesh.position.y = 0.85 * flip + (deadFor < 0.4 ? Math.sin((deadFor / 0.4) * Math.PI) * 0.8 : 0);
+        look.parts.legL.rotation.y = 0.6 * Math.sin(nowMs / 30); look.parts.legR.rotation.y = -look.parts.legL.rotation.y; // legs kick
+        if (deadFor < 1.5 && Math.floor(deadFor * 3) !== Math.floor((deadFor - dtSec) * 3) && !bug.bot) fx.burst(v.mesh.position, "spark", 3, 3);
+      }
+      const carrying = alive && !!bug.carrying;
       v.token.setEnabled(carrying);
       v.halo.setEnabled(carrying);
       if (carrying) {
         anyCarrier = true;
         const k = bug.bot ? 0.75 : 1;
-        v.token.position.set(v.mesh.position.x, 1.5 + 0.18 * Math.sin(nowMs / 160), v.mesh.position.z);
+        // Held up over its head, spinning, with a gold trail of crumbs back toward the tower.
+        v.token.position.set(v.mesh.position.x, 1.6 * k + 0.12 * Math.sin(nowMs / 160), v.mesh.position.z);
+        v.token.rotation.y = 0.6 * Math.sin(nowMs / 300 + v.spot.x); // wobble, never edge-on to the room
         v.token.scaling.setAll(k);
         v.halo.position.set(v.mesh.position.x, 0.06, v.mesh.position.z);
         v.halo.scaling.setAll(k * (1 + 0.12 * Math.sin(nowMs / 120)));
+        if (nowMs - look.lastCrumb > (bug.bot ? 170 : 85) && look.speed > 0.5) { trail.drop(v.mesh.position.x, v.mesh.position.z, k, nowMs); look.lastCrumb = nowMs; }
       }
 
       // Game-feel events (fx-events.ts): only between two "playing" frames, so a round reset is quiet.
@@ -266,8 +346,9 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       // Ping (NET-9): a changed pingUntil means "show me" for 1.5 s.
       if (bug.pingUntil !== v.lastPing) { v.lastPing = bug.pingUntil; v.pulseUntil = nowMs + 1500; }
       const pulsing = nowMs < v.pulseUntil;
-      const base = bug.bot ? 0.75 : 1; // bots: grey and smaller (SOLO-2)
-      const s = pulsing ? 1.6 + 0.5 * Math.sin(nowMs / 70) : base;
+      const base = bug.bot ? 0.85 : 1.25; // bots: grey and smaller (SOLO-2)
+      const shrink = alive ? 1 : Math.max(0.2, 1 - deadFor / RESPAWN_SECONDS);
+      const s = (pulsing ? 1.6 + 0.5 * Math.sin(nowMs / 70) : base) * shrink;
       v.mesh.scaling.setAll(s);
       const lit = spotlight && !bug.bot && bug.alive !== false;
       if (v.mesh.renderOutline !== lit) {
@@ -285,7 +366,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       } else if (v.label) { v.label.remove(); v.label = null; }
     });
     spread(crowd, dtSec);
-    for (const [id, v] of views) if (!seen.has(id)) { v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.halo.dispose(); v.squad.dispose(); v.label?.remove(); views.delete(id); }
+    for (const [id, v] of views) if (!seen.has(id)) { const lk = looks.get(id); if (lk) disposeBeetle(lk.parts); looks.delete(id); v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.halo.dispose(); v.squad.dispose(); v.label?.remove(); views.delete(id); }
 
     const simNow = state?.simNow ?? 0;
     state?.racks?.forEach((r: any, i: number) => {
@@ -294,31 +375,33 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       // A zapped carrier's token goes to the nearest rack (G-9), which can push it past its start: cap at full.
       const target = r.tokensStart > 0 ? Math.min(1, Math.max(0.04, r.tokens / r.tokensStart)) : 1;
       rk.frac += (target - rk.frac) * ease;
-      rk.box.scaling.y = rk.frac;
-      rk.box.position.y = (RACK_H * rk.frac) / 2;
-      rk.cap.position.y = RACK_H * rk.frac + 0.05;
+      setTowerLights(rk.tower, r.tokensStart > 0 ? lightsFor(r.tokens / r.tokensStart) : 20);
       const locked = playing && simNow < r.firewalledUntil;
       if (locked && !rk.locked) audio?.play("firewall");
       rk.locked = locked;
       rk.cap.material = locked ? lockedMat : capMat;
+      rk.cap.setEnabled(!holiday || locked); // the presents wear a bow instead
       // A pickup (or a token coming home) bounces the cap and flashes an arrow by the count.
       const bump = Math.max(0, 1 - (nowMs - rk.bumpAt) / 450);
       rk.cap.scaling.set(1 + 0.6 * bump, 1 + 2 * bump, 1 + 0.6 * bump);
       const arrow = bump > 0 ? ` ${rk.arrow}` : "";
       rk.label = placeLabel(rk.label, locked ? "LOCKED" : playing ? `${r.tokens}${arrow}` : null, rk.cap.position,
         locked ? "#D55E00" : bump > 0 ? "#F0E442" : "#f4f4f5");
+      // Small % left under the tower, for narrating ("this one's at 40%, time to reboot…").
+      const left = r.tokensStart > 0 ? Math.round((100 * r.tokens) / r.tokensStart) : 100;
+      rk.pct = placeLabel(rk.pct, playing ? `${Math.min(100, left)}%` : null, rk.foot, left < 40 ? "#FF8C1A" : "#c9ced8");
+      if (rk.pct) rk.pct.classList.add("pct");
     });
 
     const g = state?.guardian;
     if (g) {
-      guardian.position.x += (g.xd / 10 - guardian.position.x) * ease;
-      guardian.position.z += (g.zd / 10 - guardian.position.z) * ease;
-      guardian.material = threatMats[g.threat] ?? threatMats.low;
+      robot.update({ playing, action: String(g.action), threat: String(g.threat), x: g.xd / 10, z: g.zd / 10, zapRadius: g.zapRadius || 0,
+        racks: racks.map((rk) => ({ locked: rk.locked, frac: rk.frac })) }, nowMs, dtSec);
       // Under the Guardian's feet: above it would collide with the token count of the rack it guards.
       const feet = guardian.position.add(new Vector3(0, -1.3, 0));
-      guardianLabel = placeLabel(guardianLabel, playing ? String(g.action).toUpperCase() : null, feet, "#f4f4f5", true);
+      guardianLabel = placeLabel(guardianLabel, playing ? actionTag(String(g.action)) : null, feet, actionColor(String(g.action)), true);
       if (g.lastShockwaveAt !== lastShock) {
-        if (g.lastShockwaveAt > 0 && lastShock !== -1) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); }
+        if (g.lastShockwaveAt > 0 && lastShock !== -1) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); robot.blast(nowMs); }
         lastShock = g.lastShockwaveAt;
       }
     }
@@ -329,13 +412,9 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       blast.scaling.setAll(Math.max(0.05, age * blastRadius));
       blastMat.alpha = 1 - age;
     }
-    // Zap range under the Guardian while a round runs.
-    const zr = g?.zapRadius || 0;
-    zapDisc.setEnabled(playing && zr > 0); zapEdge.setEnabled(playing && zr > 0);
-    if (playing && zr > 0) {
-      zapDisc.position.set(guardian.position.x, 0.03, guardian.position.z); zapDisc.scaling.setAll(zr);
-      zapEdge.position.set(guardian.position.x, 0.05, guardian.position.z); zapEdge.scaling.set(zr, 1, zr);
-    }
+    trail.update(nowMs);
+    snow.update(dtSec);
+    orbit(!state?.phase || state.phase === "lobby", nowMs, dtSec);
 
     // The exit wakes up while anyone carries, and bounces on each delivery.
     exit.rotation.y += dtSec * (anyCarrier ? 2.4 : 0.8);
