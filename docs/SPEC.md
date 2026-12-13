@@ -361,7 +361,8 @@ interface BrainResult {
 | `J` | Toggle open join (room code) | `B` | Raise event budget +1,000 |
 | `A` / `X` | Approve / reject coach proposal | `V` | Replay view (§8.4) |
 | `R` | Reset session | `P` | Show/hide panel |
-| `M` | Sound on/off (remembered) | | |
+| `M` | Sound on/off (remembered) | `C` | Camera home (stops the lobby orbit) |
+| `H` | Holiday skin on/off (also `?theme=holiday`) | | |
 | `[` / `]` | Bot target −5 / +5 (SOLO-1) | | |
 
 - **PJ-5** Without a presenter key, the projector page is a read-only spectator view.

@@ -43,6 +43,30 @@ cd apps/coach && uv sync && uv run python -m coach   # Python 3.12; scripted mod
 
 After each round the projector shows the Coach's tip, the tools it called and its proposed wording change. Press `A` to approve or `X` to reject. With a Foundry chat deployment, set `COACH_DEPLOYMENT` (and `az login`). Details: [`apps/coach/README.md`](apps/coach/README.md).
 
+## The big screen at a glance
+
+Everything is a chunky toy model built in code from Babylon.js shapes (no asset files): `apps/projector/src/models.ts`.
+
+- **Towers** are server cabinets with 20 gold token lights. One light goes dark per 5% stolen, and the small % beside each tower says how full it is.
+- **Bugs** are beetles in their player's colour, with their shape (ball, cube, cone, ring) on their back. Bots are grey and smaller.
+- **Carriers** hold a gold coin over their head and leave a gold trail to the exit. **Zapped** bugs flip onto their back, spark and shrink away until they respawn.
+- **The Guardian** is a robot that acts out its move. Its visor, chest and belt, and its move tag, take the move's colour (`apps/projector/src/actions.ts`). The floor circle is always red: that's its zap range. A ring in the move's colour sits just outside it, and a big call-out ("🔧 REBOOT") pops over the robot each time it switches move.
+- **Shockwave reach:** while the shockwave is charged, a faint yellow ring shows how far it really reaches. When it fires: crouch, white flash over the whole radius, thick yellow wave, big shake.
+- **Shockwave dodge moment:** the sim fires a shockwave the moment it's picked (no wind-up), so the warning uses the earliest honest signal: it's charged and either enough bugs are inside its reach (`shockWarning` in `packages/shared`, about 60% of the Rules trigger) or Decision rates it the top move. Then the reach ring pulses red, "💥 SHOCKWAVE INCOMING!" flashes in front of the robot with an alarm, and phones inside the reach flash red and buzz.
+- **Voice lines:** each move call-out carries a taunt ("Have you tried turning it off and on?"), with Santa-bot lines in the holiday skin (`apps/projector/src/voice.ts`).
+
+| Move | Colour | What you see |
+|---|---|---|
+| 🛡 Guard | blue | stands at a tower, arms up, blue shield dome |
+| 🎯 Hunt | red | red searchlight sweeping ahead of it |
+| 💥 Shockwave | yellow | crouches, flashes white, yellow blast ring |
+| 🔧 Reboot | green | kneels, green beams pour tokens into the emptiest tower |
+| 🔥 Firewall | orange | points at a tower; an orange wall rises around it while it's locked |
+
+**Camera:** in the lobby it slowly orbits, and you can drag it with the mouse. It snaps back to the game view when a round starts. `C` sends it home and stops the orbit.
+
+**Holiday skin 🎄:** press `H` (or open `/screen/?theme=holiday`). Gremlins of Christmas: grumpy green gremlins in Santa hats steal wrapped presents from present-stack towers, guarded by a Santa-bot, in the snow, with sleigh bells. It's draw only: the sim, the bench and the rules are the same.
+
 ## Phase 0 spike
 
 Phase 0 checks whether Microsoft Decision is fast and sensible enough before any game code depends on it:
