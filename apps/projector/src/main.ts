@@ -163,7 +163,7 @@ async function main() {
       const blip = src === "FALLBACK" && isBlip(breaker);
       $("brain").textContent = src === chosen
         ? (src === "DECISION" && ms ? `${chosen} · ${ms} ms` : chosen)
-        : blip ? `${chosen} · thinking…` : `${chosen} → ${src}${src === "FALLBACK" && why ? ` (${why})` : ""}`;
+        : blip ? (state.phase === "playing" ? `${chosen} · thinking…` : chosen) : `${chosen} → ${src}${src === "FALLBACK" && why ? ` (${why})` : ""}`;
       $("brain").className = "badge" + (src === "FALLBACK" && !blip ? " fallback" : "");
       $("threat").textContent = String(state.guardian?.threat ?? "low").toUpperCase();
     }
