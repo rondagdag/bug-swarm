@@ -1,9 +1,9 @@
 /**
  * Decision response parser (SPEC AI-8).
  *
- * The pick is `answers.next_move.choice`. The per-option probability field is not confirmed yet (OQ-1, issue #4),
- * so scores are found tolerantly: a map of action → number, or a list of { option/choice/label/name, probability/score/p }.
- * Once the raw sample lands in docs/decision-response-sample.json, pin the shape and drop the guesses.
+ * The pick is `answers.next_move.choice`. Phase 0's raw response (docs/decision-response-sample.json, OQ-1) puts the
+ * scores in `next_move.probabilities`, a map of action → number. The parser still also accepts a list of
+ * { option/choice/label/name, probability/score/p }, in case another model version answers that way.
  */
 import { ACTIONS, THREATS, type Action, type ActionScores, type ScoresKind, type Threat } from "@bugswarm/shared";
 

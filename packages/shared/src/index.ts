@@ -148,6 +148,8 @@ export interface PhoneStatus {
   gAction?: Action; gDist?: number; dangerM?: number;
   /** Tokens you stole this round, for the personal goal (SOLO-7). */
   roundTokens?: number;
+  /** Rally squad: when RALLY is ready again (sim ms), and how many bots follow you now. */
+  rallyReadyAt?: number; squad?: number;
 }
 
 /** Bot teammates (SOLO-1): fill the room up to this many bugs; each human replaces a bot. */
