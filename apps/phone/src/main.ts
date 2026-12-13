@@ -153,6 +153,7 @@ function play(room: Room) {
       $("goal").append(b, ` ${tokens}${next ? `/${next}` : ""} tokens`);
     }
     ($("reroll") as HTMLButtonElement).style.display = status.phase === "lobby" ? "" : "none";
+    $("howto").classList.toggle("on", status.phase === "lobby");
     // Only a "playing" status newer than the round end means a new round (statuses can lag the roundEnd message).
     if (status.phase === "playing" && lastRound && status.now > lastRound.at) lastRound = null;
   }
