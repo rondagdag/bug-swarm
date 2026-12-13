@@ -173,7 +173,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (!endpoint || !deployment) { console.error("decision needs AZURE_ENDPOINT and DEPLOYMENT_NAME (or --fake)"); process.exit(1); }
     // Lockstep has no tick deadline, but a hung call still needs an end: 10 s.
     const client = createDecisionClient({ endpoint, deployment, apiKey, timeoutMs: 10_000, tokenProvider: useFake ? async () => ({ token: "fake", expiresOnTimestamp: Date.now() + 3600_000 }) : undefined });
-    const budget = new CallBudget(Number(process.env.BENCH_CALL_CAP ?? 60_000)), streak = { n: 0 };
+    const budget = new CallBudget(Number(process.env.BENCH_CALL_CAP ?? 75_000)), streak = { n: 0 };
     decision = () => lockstepDecisionBrain(client, budget, streak);
   }
   console.log(`bench · mix=${mix} · ${seconds}s rounds · ${seeds} paired seeds per cell\n`);

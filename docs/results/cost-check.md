@@ -16,9 +16,9 @@ Formula: calls ≈ rounds × (ROUND_SECONDS × 1000 / BRAIN_TICK_MS). Only Decis
 
 ## What this means
 
-- **The current default cap (60,000) is too small for the full plan at a 500 ms tick.** The grid refuses to start a run that is over the cap, so nothing is wasted; it just won't run.
+- **Decided (Dec 13): `BRAIN_TICK_MS=500`** (latency runs, PR 57: p95 196–217 ms vs the 400 ms gate), so **`BENCH_CALL_CAP=75000`** (Ron). The old 60,000 default was too small for the full plan.
+- The grid refuses to start a run that is over the cap, so nothing is wasted on a plan that can't finish.
 - Realtime is an upper bound: one call in flight, so if p95 latency is above the tick, fewer calls go out.
-- `BRAIN_TICK_MS` is still open until the live Azure Decision round (Phase 0/4). That choice halves or doubles the bill.
 
 ## Guesses to confirm (Ron)
 

@@ -157,7 +157,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // BENCH-4/5: Decision plays the mixed mix only. Lockstep and realtime both default to the "rules" pairing.
     const per = callsPerRound(seconds, tickMs);
     const planned = ns.length * (decisionRounds + realtimeRounds) * per;
-    const cap = Number(process.env.BENCH_CALL_CAP ?? 60_000);
+    const cap = Number(process.env.BENCH_CALL_CAP ?? 75_000);
     assertUnderCap(planned, cap);
     console.log(`\ndecision: planned ≤ ${planned.toLocaleString()} calls (cap ${cap.toLocaleString()})`);
     const { createDecisionClient } = await import("../../apps/server/src/brains/decision/client.ts");

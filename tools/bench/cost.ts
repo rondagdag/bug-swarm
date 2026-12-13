@@ -52,7 +52,7 @@ function arg(name: string): string | undefined {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const ticks = arg("tick") ? [Number(arg("tick"))] : [500, 1000];
   const usd = arg("usd-per-1k") ?? process.env.DECISION_USD_PER_1K_CALLS;
-  const cap = Number(process.env.BENCH_CALL_CAP ?? 60_000);
+  const cap = Number(process.env.BENCH_CALL_CAP ?? 75_000);
   for (const tick of ticks) {
     const p = costPlan({ brainTickMs: tick, lockstepRounds: Number(arg("lockstep-rounds") ?? 100), realtimeRounds: Number(arg("realtime-rounds") ?? 20) });
     console.log(`\nBRAIN_TICK_MS=${tick} · ${ROUND_SECONDS}s rounds · ${p.callsPerRound} calls/round`);
