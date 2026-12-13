@@ -34,6 +34,8 @@ export const config = {
   coachKey: process.env.COACH_KEY ?? "",
   /** CO-1: the server waits this long, then shows its own summary. */
   coachTimeoutMs: num(process.env.COACH_TIMEOUT_MS, 8000),
+  /** CO-5b: seconds to press A or X before the old wording is kept. 0 = wait until A, X or the next round. */
+  coachDecideMs: Math.max(0, num(process.env.COACH_DECIDE_SECONDS, 30)) * 1000,
 
   /** Where tick logs go (TEL-1/2). Empty = no logs. */
   logDir: process.env.LOG_DIR ?? "logs",

@@ -5,7 +5,7 @@
  * All server text goes in through textContent.
  */
 import type { Room } from "@colyseus/sdk";
-import { COACH_DECIDE_MS, type CoachDecisionMsg, type CoachMsg } from "@bugswarm/shared";
+import { type CoachDecisionMsg, type CoachMsg } from "@bugswarm/shared";
 
 export type DiffPart = { text: string; kind: "same" | "add" | "del" };
 
@@ -145,14 +145,20 @@ export function mountCoachCard(room: Room, host: HTMLElement, presenter: boolean
       bar.append(fill);
       ask.append(left, bar);
       card.append(ask);
-      deadline = performance.now() + (m.decideInMs ?? COACH_DECIDE_MS);
+      const limit = m.decideInMs;
+      if (limit == null) { // no time limit (COACH_DECIDE_SECONDS=0)
+        left.textContent = presenter ? "Waits for your answer. Starting a round keeps the old wording." : "";
+        bar.remove();
+      } else {
+      deadline = performance.now() + limit;
       const tick = () => {
         const ms = Math.max(0, deadline - performance.now());
         left.textContent = `No answer in ${Math.ceil(ms / 1000)} s keeps the old wording. Starting a round does too.`;
-        fill.style.width = `${(100 * ms) / COACH_DECIDE_MS}%`;
+        fill.style.width = `${(100 * ms) / Math.max(limit, 1)}%`;
       };
       tick();
       ticker = window.setInterval(tick, 250);
+      }
     }
     if (verdict) {
       const v = el("div", verdict.approved ? "verdict ok" : "verdict no",

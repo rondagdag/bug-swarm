@@ -203,10 +203,10 @@ export interface CoachTraceStep { tool: string; note: string }
 export interface CoachMsg {
   round: number; text: string; source: "thinking" | "coach" | "offline"; proposal: CoachProposal | null;
   trace?: CoachTraceStep[]; model?: string; ms?: number;
-  /** With a proposal: ms left before the server keeps the current wording on its own (CO-5). */
+  /** With a proposal: ms left before the server keeps the current wording on its own (CO-5). Absent = no time limit. */
   decideInMs?: number;
 }
-/** How long the presenter has to press A or X before the current wording is kept. */
+/** Default time the presenter has to press A or X (server: COACH_DECIDE_SECONDS, 0 = wait for an answer). */
 export const COACH_DECIDE_MS = 30_000; // the highlight replay plays first, so leave room
 /** Sent after the presenter approves (A) or rejects (X) a proposal (CO-5). */
 export interface CoachDecisionMsg { approved: boolean; optionSet: string; round: number; /** true when time ran out */ auto?: boolean }

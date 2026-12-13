@@ -90,6 +90,7 @@ infra/deploy.sh
 - With it, the Coach's managed identity gets `Cognitive Services OpenAI User` on `DECISION_RESOURCE_ID`. Allow a few minutes for the role to apply.
 - `COACH_DEPLOY=0 infra/deploy.sh` skips the Coach. A failed Coach step never fails the game deploy. The game then shows its offline summary after each round.
 - Cold start: the game pings the Coach's `/health` at round start, so it has the whole round to wake up.
+- The deploy sets `COACH_DECIDE_SECONDS=0`, so a Coach proposal waits for `A`, `X` or the next round, with slides in between. Set `COACH_DECIDE_SECONDS=30` for a 30 s auto-keep (the server's default when run locally).
 
 ### Check it
 

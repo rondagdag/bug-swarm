@@ -22,6 +22,7 @@
 #   COACH_DEPLOY=1 (default; 0 skips it)   COACH_APP=bug-swarm-coach
 #   COACH_DEPLOYMENT=<chat deployment, e.g. gpt-4.1-mini>  (empty = scripted model, no Azure cost)
 #   COACH_ROLE="Cognitive Services OpenAI User" (granted on DECISION_RESOURCE_ID)
+#   COACH_DECIDE_SECONDS=0   (game setting, default 0 here = no time limit on A / X; the server's own default is 30)
 # A failed Coach step never fails the game deploy: the game shows its offline summary instead.
 set -euo pipefail
 
@@ -65,6 +66,9 @@ ENV_VARS=(ADMIN_KEY=secretref:admin-key JOIN_SECRET=secretref:join-secret
   PHONE_URL= TRUST_PROXY=1 LOG_DIR=logs)
 [[ -n "${AZURE_ENDPOINT:-}" ]] && ENV_VARS+=(AZURE_ENDPOINT="$AZURE_ENDPOINT")
 [[ -n "${DEPLOYMENT_NAME:-}" ]] && ENV_VARS+=(DEPLOYMENT_NAME="$DEPLOYMENT_NAME")
+# Coach approve window in seconds. Stage default 0: the proposal waits for A / X / the next round,
+# because talks put slides between a round and the approve. Set e.g. 30 for unattended play.
+ENV_VARS+=(COACH_DECIDE_SECONDS="${COACH_DECIDE_SECONDS:-0}")
 echo "==> Applying settings (0-1 replicas, scale to zero when idle, 1 vCPU / 2 GiB)"
 az containerapp update -n "$APP" -g "$RG" -o none \
   --min-replicas 0 --max-replicas 1 --cpu 1.0 --memory 2.0Gi \

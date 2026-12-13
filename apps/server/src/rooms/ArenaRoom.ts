@@ -11,7 +11,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { StateView } from "@colyseus/schema";
 import { randomInt } from "node:crypto";
 import {
-  BOT_COLOR, BOT_TARGET_MAX, BUG_COLORS, BUG_SHAPES, COACH_DECIDE_MS, OPTION_SET_V1, RACKS, SIM_STEP_MS, randomBugName, starsFor, zoneOf,
+  BOT_COLOR, BOT_TARGET_MAX, BUG_COLORS, BUG_SHAPES, OPTION_SET_V1, RACKS, SIM_STEP_MS, randomBugName, starsFor, zoneOf,
   type BrainName, type CoachDecisionMsg, type CoachMsg, type CoachProposal, type OptionSet, type PhoneStatus, type PresenterMsg, type RoundResult,
 } from "@bugswarm/shared";
 import { ArenaState, Bug, Guardian, Rack } from "./state.ts";
@@ -530,7 +530,7 @@ export class ArenaRoom extends Room {
   /** The last coach message with the time left to decide, as of now. */
   private coachForNow(): CoachMsg {
     const m = this.lastCoach!;
-    return m.proposal ? { ...m, decideInMs: Math.max(0, this.proposalDeadline - Date.now()) } : m;
+    return m.proposal && this.proposalDeadline ? { ...m, decideInMs: Math.max(0, this.proposalDeadline - Date.now()) } : m;
   }
 
   private clearProposal() {
@@ -558,8 +558,9 @@ export class ArenaRoom extends Room {
     if (seq !== this.coachSeq) return;
     if (msg.proposal) {
       this.pendingProposal = { round: result.round, proposal: msg.proposal };
-      this.proposalDeadline = Date.now() + COACH_DECIDE_MS;
-      this.proposalTimer = this.clock.setTimeout(() => this.decideProposal(false, true), COACH_DECIDE_MS);
+      const ms = config.coachDecideMs;
+      this.proposalDeadline = ms ? Date.now() + ms : 0; // 0 = no time limit (A, X or the next round)
+      if (ms) this.proposalTimer = this.clock.setTimeout(() => this.decideProposal(false, true), ms);
     }
     this.showCoach(msg);
   }
