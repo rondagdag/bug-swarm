@@ -19,6 +19,7 @@ import { createFx } from "./fx.ts";
 import type { Audio } from "./audio.ts";
 import { spread, type Spot } from "./spread.ts";
 import { detectEvent, nearestRack, type BugSnap } from "./fx-events.ts";
+import { thoughtFor, thoughtText, actionWord, type Thought } from "./thought.ts";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
 interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number }
@@ -89,6 +90,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   };
   guardian.material = threatMats.low;
   let guardianLabel: HTMLDivElement | null = null;
+  const bubble = createBubble();
 
   // Shockwave blast ring (G-13).
   const blast = MeshBuilder.CreateTorus("blast", { diameter: 2, thickness: 0.12, tessellation: 64 }, scene);
@@ -316,6 +318,8 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       // Under the Guardian's feet: above it would collide with the token count of the rack it guards.
       const feet = guardian.position.add(new Vector3(0, -1.3, 0));
       guardianLabel = placeLabel(guardianLabel, playing ? String(g.action).toUpperCase() : null, feet, "#f4f4f5", true);
+      bubble.update(playing ? thoughtFor({ brain: state.brain, brainSource: state.brainSource, scoresKind: state.scoresKind, guardian: g }) : null);
+      if (playing) bubble.place(project(guardian.position.add(new Vector3(0, -1.3, 0))), engine.getRenderWidth(), engine.getRenderHeight());
       if (g.lastShockwaveAt !== lastShock) {
         if (g.lastShockwaveAt > 0 && lastShock !== -1) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); }
         lastShock = g.lastShockwaveAt;
@@ -346,6 +350,51 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     camera.target.subtractInPlace(shakeNow);
     shakeNow = fx.update(nowMs, dtSec);
     camera.target.addInPlace(shakeNow);
+  }
+
+  /**
+   * The Guardian's thought bubble (thought.ts), under its action tag: the racks sit up-screen of where the
+   * Guardian guards, so this clears their token counts. It flips above the Guardian when the Guardian is low on screen.
+   */
+  function createBubble() {
+    const el = document.createElement("div");
+    el.className = "thought";
+    el.setAttribute("role", "status");
+    el.style.display = "none";
+    document.body.appendChild(el);
+    let key = "", pick = "";
+    return {
+      update(t: Thought | null) {
+        el.style.display = t ? "block" : "none";
+        if (!t) { key = ""; pick = ""; return; }
+        const k = t.head + "|" + t.rows.map((r) => `${r.action}${r.pct}${r.chosen ? "*" : ""}`).join(",");
+        if (k === key) return;
+        key = k;
+        el.dataset.mood = t.mood;
+        const head = document.createElement("div");
+        head.className = "head"; head.textContent = t.head;
+        const rows = t.rows.map((r) => {
+          const row = document.createElement("div");
+          row.className = "row" + (r.chosen ? " chosen" : "");
+          const name = document.createElement("span"); name.className = "name"; name.textContent = r.chosen ? actionWord(r.action) : r.action;
+          const bar = document.createElement("span"); bar.className = "bar"; const fill = document.createElement("i"); fill.style.width = `${r.pct}%`; bar.append(fill);
+          const pct = document.createElement("span"); pct.className = "pct"; pct.textContent = `${r.pct}%`;
+          row.append(name, bar, pct);
+          return row;
+        });
+        el.replaceChildren(head, ...rows);
+        el.setAttribute("aria-label", "Guardian thinks: " + thoughtText(t));
+        // A changed mind gets a little bounce, so the crowd sees the AI switch plans.
+        const now = t.rows.find((r) => r.chosen)?.action ?? t.head;
+        if (pick && now !== pick) { el.classList.remove("flip"); void el.offsetWidth; el.classList.add("flip"); }
+        pick = now;
+      },
+      place(p: Vector3, w: number, h: number) {
+        el.classList.toggle("up", p.y / h > 0.62);
+        el.style.left = `${(p.x / w) * 100}vw`;
+        el.style.top = `${(p.y / h) * 100}vh`;
+      },
+    };
   }
 
   return {
