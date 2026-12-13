@@ -15,6 +15,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import "@babylonjs/core/Rendering/outlineRenderer"; // side effect: enables mesh.renderOutline (spotlight, SOLO-8)
 import { ARENA_HALF, EXIT, RACKS, SPOTLIGHT_MAX_HUMANS } from "@bugswarm/shared";
 import { fitCamera, reservedBoxes, type Framing } from "./framing.ts";
+import { applyHudScale } from "./hud.ts";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
 interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string }
@@ -29,9 +30,9 @@ export function createScene(canvas: HTMLCanvasElement) {
   const camera = new ArcRotateCamera("cam", -Math.PI / 2, 0.62, 60, cameraTarget.clone(), scene);
   camera.inputs.clear();
   // Keep the arena (and the spawn line) out from under the HUD panels at any window size.
-  // CSS pixels throughout, since the panels are sized in CSS pixels.
+  // CSS pixels throughout. The HUD scale is set first, so the panels' rects are final when the fit reads them.
   let framing: Framing;
-  const frame = () => { const w = window.innerWidth, h = window.innerHeight; framing = fitCamera(camera, w, h, reservedBoxes(w, h), cameraTarget); };
+  const frame = () => { const w = window.innerWidth, h = window.innerHeight; applyHudScale(w, h); framing = fitCamera(camera, w, h, reservedBoxes(w, h), cameraTarget); };
   frame();
   new HemisphericLight("sky", new Vector3(0, 1, 0), scene).intensity = 0.75;
   const sun = new DirectionalLight("sun", new Vector3(-0.4, -1, 0.6), scene);
@@ -237,7 +238,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         scene.render();
       });
       let refit = 0; // the fit takes up to ~150 ms, so wait for a window drag to settle
-      window.addEventListener("resize", () => { engine.resize(); clearTimeout(refit); refit = window.setTimeout(frame, 150); });
+      window.addEventListener("resize", () => { engine.resize(); applyHudScale(); clearTimeout(refit); refit = window.setTimeout(frame, 150); });
     },
   };
 }

@@ -5,31 +5,35 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Bug Swarm vs. the Guardian</title>
     <style>
-      :root { --ink: #f4f4f5; --quiet: #a1a1aa; --panel: rgba(9, 9, 11, 0.78); --accent: #56b4e9; --warn: #e69f00; }
+      :root { --k: 1; --ink: #f4f4f5; --quiet: #a1a1aa; --panel: rgba(9, 9, 11, 0.78); --accent: #56b4e9; --warn: #e69f00; }
       html, body { margin: 0; height: 100%; background: #0b0d12; color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
       canvas { width: 100vw; height: 100vh; display: block; outline: none; }
       .hud { position: fixed; pointer-events: none; z-index: 2; }
       .panel { background: var(--panel); border-radius: 14px; padding: 16px 22px; backdrop-filter: blur(6px); }
-      #top { top: 20px; left: 24px; font-size: 28px; line-height: 1.35; }
+      /* The HUD is laid out for 1920x1080 and scaled by --k (set from hud.ts: the window's size against
+         1920x1080), so it takes the same share of the screen at 720p, 1080p and 4K and the arena framing holds.
+         Each panel scales from the corner it is pinned to; the gap to the screen edge scales too. */
+      .hud.panel, #notice .panel, #result .panel { transform: scale(var(--k)); }
+      #top { top: calc(20px * var(--k)); left: calc(24px * var(--k)); transform-origin: top left; font-size: 28px; line-height: 1.35; }
       #top b { font-size: 34px; }
       #top .quiet { color: var(--quiet); font-size: 22px; }
-      #join { top: 20px; right: 24px; text-align: center; font-size: 26px; }
+      #join { top: calc(20px * var(--k)); right: calc(24px * var(--k)); transform-origin: top right; text-align: center; font-size: 26px; }
       #join img { width: 260px; height: 260px; display: block; margin: 8px auto; border-radius: 8px; background: #fff; }
       #join .code { font-size: 44px; letter-spacing: 8px; font-weight: 700; }
       #join .small { color: var(--quiet); font-size: 18px; max-width: 280px; }
-      #presenter { bottom: 20px; right: 24px; font-size: 18px; line-height: 1.6; display: none; pointer-events: auto; }
+      #presenter { bottom: calc(20px * var(--k)); right: calc(24px * var(--k)); transform-origin: bottom right; font-size: 18px; line-height: 1.6; display: none; pointer-events: auto; }
       #presenter kbd { display: inline-block; min-width: 22px; text-align: center; border: 1px solid #52525b; border-radius: 5px; padding: 0 5px; margin-right: 6px; }
       #notice { inset: 0; display: none; align-items: center; justify-content: center; font-size: 30px; text-align: center; }
       #notice .panel { max-width: 760px; }
       /* World labels sit under the HUD panels, so a tag can never cover a number. */
-      .label { position: fixed; z-index: 1; transform: translate(-50%, -140%); font-size: 22px; font-weight: 700; padding: 4px 10px; border-radius: 8px; background: rgba(0,0,0,0.75); white-space: nowrap; pointer-events: none; }
+      .label { position: fixed; z-index: 1; transform: translate(-50%, -140%); font-size: calc(22px * var(--k)); font-weight: 700; padding: calc(4px * var(--k)) calc(10px * var(--k)); border-radius: calc(8px * var(--k)); background: rgba(0,0,0,0.75); white-space: nowrap; pointer-events: none; }
       .badge { display: inline-block; padding: 2px 10px; border-radius: 6px; font-size: 20px; font-weight: 700; background: #27272a; }
       .badge.warn { background: var(--warn); color: #111; }
-      .label.tag { transform: translate(-50%, -120%); font-size: 18px; padding: 2px 8px; }
+      .label.tag { transform: translate(-50%, -120%); font-size: calc(18px * var(--k)); padding: calc(2px * var(--k)) calc(8px * var(--k)); }
       .label.tag.below { transform: translate(-50%, 25%); }
       #stats { font-size: 26px; margin-top: 4px; }
       #timer { font-variant-numeric: tabular-nums; font-weight: 800; }
-      #brainPanel { bottom: 20px; left: 24px; width: 600px; display: none; font-size: 28px; }
+      #brainPanel { bottom: calc(20px * var(--k)); left: calc(24px * var(--k)); transform-origin: bottom left; width: 600px; display: none; font-size: 28px; }
       #brainPanel .head { margin-bottom: 8px; }
       #brainPanel .kind { display: block; color: var(--quiet); font-size: 28px; }
       .bar { display: grid; grid-template-columns: 170px 1fr 96px; align-items: center; gap: 10px; margin: 6px 0; }

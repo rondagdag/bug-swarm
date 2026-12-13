@@ -1,9 +1,9 @@
 /**
  * Camera framing that keeps the whole arena clear of the fixed HUD panels.
  *
- * The HUD panels are sized in CSS pixels, but the arena scales with the window height, so on a
- * 16:9 projector the bottom-left "Guardian's options" panel used to cover the near-left corner,
- * including part of the spawn line (humans could spawn under it at 1600×900).
+ * The HUD panels are laid out for 1920×1080 and scaled with the window (hud.ts), like the arena.
+ * Before that they were fixed CSS pixels, and on a 16:9 projector the bottom-left "Guardian's options"
+ * panel covered the near-left corner, including part of the spawn line (humans spawned under it at 1600×900).
  * We fix the view, not the sim: moving the spawn line would change the bench and balance.
  *
  * fitCamera() pans the camera over the ground and, only if panning is not enough, pulls it back,
@@ -12,15 +12,19 @@
 import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Vector3, Matrix } from "@babylonjs/core/Maths/math.vector";
 import { ARENA_HALF } from "@bugswarm/shared";
+import { hudScale } from "./hud.ts";
 
 export interface Box { left: number; top: number; right: number; bottom: number }
 
-/** Smallest boxes the HUD panels take, from apps/projector/index.html (fixed px sizes). Used when a panel is hidden. */
+/**
+ * Smallest boxes the HUD panels take, from apps/projector/index.html, in 1920×1080 design px times
+ * the HUD scale k. Used when a panel is hidden, so the camera doesn't jump when it appears.
+ */
 const MIN_BOX = {
   // #brainPanel: 600 px + padding, five 40 px bars + header, 20 px from the bottom-left.
-  brainPanel: (w: number, h: number): Box => ({ left: 0, top: h - 330, right: 690, bottom: h }),
+  brainPanel: (w: number, h: number, k: number): Box => ({ left: 0, top: h - 330 * k, right: 690 * k, bottom: h }),
   // #join: 260 px QR + padding and text, 20 px from the top-right.
-  join: (w: number, _h: number): Box => ({ left: w - 330, top: 0, right: w, bottom: 400 }),
+  join: (w: number, _h: number, k: number): Box => ({ left: w - 330 * k, top: 0, right: w, bottom: 400 * k }),
 };
 
 const MARGIN = 16;          // px kept between the arena edge and a panel
@@ -41,8 +45,9 @@ const EDGE = edgePoints();
 
 /** Union of the live rect (when the panel is shown) and its minimum box, so the camera doesn't jump when a panel appears. */
 export function reservedBoxes(w: number, h: number): Box[] {
+  const k = hudScale(w, h);
   return (Object.keys(MIN_BOX) as (keyof typeof MIN_BOX)[]).map((id) => {
-    const min = MIN_BOX[id](w, h);
+    const min = MIN_BOX[id](w, h, k);
     const r = document.getElementById(id)?.getBoundingClientRect();
     if (!r || r.width === 0) return min;
     return { left: Math.min(min.left, r.left), top: Math.min(min.top, r.top), right: Math.max(min.right, r.right), bottom: Math.max(min.bottom, r.bottom) };
@@ -80,7 +85,7 @@ export interface Framing { radius: number; panX: number; panZ: number; covered: 
 
 /**
  * Pans, then zooms out, until the arena clears the panels; the closest camera that fits wins.
- * If nothing fits (a small window, since the panels are fixed-size), it keeps the original framing:
+ * If nothing fits (only below the HUD's minimum scale, or a very tall or wide window), it keeps the original framing:
  * any other compromise tested worse (it pushed the exit under the options panel).
  * Runs on load and on resize only.
  */
