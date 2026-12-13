@@ -14,6 +14,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import "@babylonjs/core/Rendering/outlineRenderer"; // side effect: enables mesh.renderOutline (spotlight, SOLO-8)
 import { ARENA_HALF, EXIT, RACKS, SPOTLIGHT_MAX_HUMANS } from "@bugswarm/shared";
+import { fitCamera, reservedBoxes, type Framing } from "./framing.ts";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
 interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string }
@@ -24,8 +25,14 @@ export function createScene(canvas: HTMLCanvasElement) {
   scene.clearColor = new Color4(0.043, 0.051, 0.071, 1);
 
   // Looking north from behind the exit, so racks sit at the top of the screen.
-  const camera = new ArcRotateCamera("cam", -Math.PI / 2, 0.62, 60, new Vector3(0, 0, -2.5), scene);
+  const cameraTarget = new Vector3(0, 0, -2.5);
+  const camera = new ArcRotateCamera("cam", -Math.PI / 2, 0.62, 60, cameraTarget.clone(), scene);
   camera.inputs.clear();
+  // Keep the arena (and the spawn line) out from under the HUD panels at any window size.
+  // CSS pixels throughout, since the panels are sized in CSS pixels.
+  let framing: Framing;
+  const frame = () => { const w = window.innerWidth, h = window.innerHeight; framing = fitCamera(camera, w, h, reservedBoxes(w, h), cameraTarget); };
+  frame();
   new HemisphericLight("sky", new Vector3(0, 1, 0), scene).intensity = 0.75;
   const sun = new DirectionalLight("sun", new Vector3(-0.4, -1, 0.6), scene);
   sun.intensity = 0.55;
@@ -219,12 +226,18 @@ export function createScene(canvas: HTMLCanvasElement) {
   }
 
   return {
+    /** For the ?debug e2e hook: screen position of a ground point, and the current framing. */
+    debug: {
+      project: (x: number, y: number, z: number) => { const p = project(new Vector3(x, y, z)); return [p.x, p.y]; },
+      framing: () => framing,
+    },
     run(getState: () => any) {
       engine.runRenderLoop(() => {
         sync(getState(), engine.getDeltaTime() / 1000, performance.now());
         scene.render();
       });
-      window.addEventListener("resize", () => engine.resize());
+      let refit = 0; // the fit takes up to ~150 ms, so wait for a window drag to settle
+      window.addEventListener("resize", () => { engine.resize(); clearTimeout(refit); refit = window.setTimeout(frame, 150); });
     },
   };
 }
