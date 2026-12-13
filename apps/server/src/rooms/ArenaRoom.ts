@@ -217,7 +217,7 @@ export class ArenaRoom extends Room {
     const bug = new Bug({ name: this.freshName(), xd: Math.round(sim.x * 10), zd: Math.round(sim.z * 10), alive: sim.alive, carrying: false, channelPct: 0, respawnAt: sim.respawnAt, score: 0, pingUntil: 0 });
     this.applyIdentity(bug, identity);
     this.state.bugs.set(client.sessionId, bug);
-    for (const viewer of this.clients) if (viewer.view && viewer !== client && !this.near3d.has(viewer.sessionId)) viewer.view.add(bug);
+    for (const viewer of this.clients) if (viewer.view && viewer !== client && !this.meta.has(viewer.sessionId)) viewer.view.add(bug); // phones: 3D picks its own (updateNear)
     this.state.nBugs = this.state.bugs.size;
     this.meta.set(client.sessionId, { limiter: new RateLimiter(INPUT_PER_SECOND, this.world.now), rerolls: 0, pingReadyAt: 0, identity, rallyReadyAt: 0 });
     this.closeCalls.add(client.sessionId);
@@ -249,7 +249,7 @@ export class ArenaRoom extends Room {
       xd: Math.round(sim.x * 10), zd: Math.round(sim.z * 10), alive: sim.alive, carrying: false, channelPct: 0, respawnAt: sim.respawnAt, score: 0, pingUntil: 0,
     });
     this.state.bugs.set(id, bug);
-    for (const viewer of this.clients) if (!this.near3d.has(viewer.sessionId)) viewer.view?.add(bug);
+    for (const viewer of this.clients) if (!this.meta.has(viewer.sessionId)) viewer.view?.add(bug); // phones: 3D picks its own (updateNear)
     this.bots.set(id, greedy); // rebalanceBots hands out the mix
     this.state.nBugs = this.state.bugs.size;
   }
@@ -355,11 +355,15 @@ export class ArenaRoom extends Room {
     const seen = this.near3d.get(client.sessionId);
     if (on === !!seen) return;
     if (on) {
-      if (!client.view) { client.view = new StateView(); client.view.add(this.state); }
-      this.near3d.set(client.sessionId, new Set());
+      // add(this.state) walks the whole tree, so a new view starts with every bug visible;
+      // updateNear then trims it to the nearby ones. A view kept from an earlier "on" has no bugs (see below).
+      const fresh = !client.view;
+      if (fresh) { client.view = new StateView(); client.view.add(this.state); }
+      this.near3d.set(client.sessionId, fresh ? new Set(this.state.bugs.keys()) : new Set());
       this.updateNear(client);
     } else {
-      for (const id of seen!) { const b = this.state.bugs.get(id); if (b) client.view?.remove(b); }
+      // Remove every bug, not just the tracked ones, so a 2D phone is back to no bugs at all (NET-6).
+      for (const b of this.state.bugs.values()) client.view?.remove(b);
       this.near3d.delete(client.sessionId);
     }
   }

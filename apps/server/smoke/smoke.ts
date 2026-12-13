@@ -261,10 +261,23 @@ try {
     && botBugs().length === 10 && botBugs().every((b: any) => b.name === "bot" && b.color === BOT_COLOR),
     `bots fill to the target: ${humans} phones + ${projState.nBots} grey, nameless bots (target ${projState.botTarget})`);
   if (projState.locked) { presenter.send("presenter", { cmd: "lock" }); await until(() => !projState.locked, 1000); }
+  // Phone 3D view (NET-6b): on = its own bug + nearby ones; off again = back to no world state, even as bugs come and go.
+  const p3: any = phones[0].state;
+  phones[0].send("view3d", { on: true });
+  check(await until(() => p3?.bugs?.size > 0 && !!p3?.guardian, 1500) && p3.bugs.has(phones[0].sessionId),
+    `a phone with 3D on sees its own bug, nearby bugs and the Guardian (${p3?.bugs?.size} bugs)`);
+  phones[0].send("view3d", { on: false });
+  check(await until(() => p3.bugs.size === 0, 1500), "turning 3D off drops the bugs again");
   const extra = await new Client(url).joinById(roomId, { role: "bug", token });
   check(await until(() => projState.nBots === 9 && projState.nBugs === humans + 10, 1500), `a human who joins replaces a bot (${projState.nBots} bots)`);
   await extra.leave();
   check(await until(() => projState.nBots === 10, 1500), `a bot takes the seat back when they leave (${projState.nBots} bots)`);
+  await sleep(300);
+  check(p3.bugs.size === 0, `a phone that turned 3D off gets no bugs that join later (${p3.bugs.size})`);
+  phones[0].send("view3d", { on: true });
+  check(await until(() => p3.bugs.has(phones[0].sessionId) && p3.bugs.size > 1, 1500), `3D back on shows nearby bugs again (${p3.bugs.size})`);
+  phones[0].send("view3d", { on: false });
+  await until(() => p3.bugs.size === 0, 1500);
 
   let st0: any = null;
   phones[0].onMessage("status", (s) => { st0 = s; });
