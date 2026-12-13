@@ -13,6 +13,8 @@ import { ACTIONS, type Action } from "@bugswarm/shared";
 export interface GuardianLike {
   pHunt: number; pGuard: number; pShockwave: number; pFirewall: number; pReboot: number;
   pick: string; available: string;
+  /** Decision's breaker (closed | open | half-open | budget | forced | off). Optional: tests and old replays may leave it out. */
+  breaker?: string;
 }
 export interface ThoughtInput { brain: string; brainSource: string; scoresKind: string; guardian: GuardianLike }
 export interface ThoughtRow { action: Action; pct: number; chosen: boolean }
@@ -46,13 +48,21 @@ export function topMoves(g: GuardianLike, n = TOP_N): ThoughtRow[] {
     .map(({ action, p }) => ({ action, pct: Math.round(p * 100), chosen: action === g.pick }));
 }
 
+/** A fallback tick while the breaker is closed is a one-tick blip, not an outage (see brains/decision/brain.ts "usable"). */
+export const isBlip = (breaker: string | undefined) => breaker === "closed";
+
 export function thoughtFor(t: ThoughtInput): Thought | null {
   const g = t.guardian;
   if (!g || !g.pick) return null;
   const src = t.brainSource || t.brain;
   const pick = actionWord(g.pick);
   const one = (head: string, mood: Mood): Thought => ({ head, rows: [], mood });
-  if (src === "fallback") return one(`⚠️ Decision offline · rule says ${pick}`, "fallback");
+  if (src === "fallback") {
+    // Breaker closed = nothing failed: the first ticks of a round, or an answer a moment late or for a move that just
+    // got blocked. Rules covers that one tick. Only an open breaker, budget, forced offline or no setup is "offline".
+    if (isBlip(g.breaker)) return one(`🧠 Decision thinking… · rule says ${pick}`, "rule");
+    return one(`⚠️ Decision offline · rule says ${pick}`, "fallback");
+  }
   if (src === "random") {
     const n = availableOf(g).length || 1;
     return one(`🎲 Rolled ${pick} · 1 in ${n}`, "dice");

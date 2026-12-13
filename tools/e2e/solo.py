@@ -49,7 +49,8 @@ async def main():
         # SOLO-8: the spotlight puts a name tag on the one human (and only them).
         await proj.keyboard.press("2")
         await asyncio.sleep(1.5)
-        tags = await proj.evaluate("[...document.querySelectorAll('.label:not(.tag)')].map(e => e.textContent)")
+        # A phone that joins after the projector waves for 4 s ("👋 name", #65): same tag, so drop the wave.
+        tags = await proj.evaluate("[...document.querySelectorAll('.label:not(.tag)')].map(e => e.textContent.replace(/^👋 /, ''))")
         note(tags == [name], f"spotlight: name tag on the human only ({tags})")
 
         # SOLO-5 / SOLO-7 on the phone.
@@ -94,7 +95,9 @@ async def main():
 
         # The point of SOLO-1: with bots in, one human sees the Guardian use all five moves in a round.
         await proj.wait_for_function("window.__bs.state.phase === 'ended'", timeout=120000)
-        await asyncio.sleep(0.5)
+        # The highlight reel (#66) plays first; the card comes after it.
+        await proj.wait_for_function("getComputedStyle(document.getElementById('result')).display !== 'none'", timeout=20000)
+        await asyncio.sleep(0.3)
         moves = await proj.text_content("#result")
         seen = [a for a in ["hunt", "guard", "shockwave", "firewall", "reboot"] if a + " " in moves]
         note(len(seen) >= 4, f"Rules uses {len(seen)} of 5 moves in a solo round: {seen}")

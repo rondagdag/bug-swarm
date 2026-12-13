@@ -103,10 +103,16 @@ try {
   const wiggle = setInterval(() => phones.forEach((p, i) => p.send("input", { dx: Math.sin(Date.now() / 300 + i), dz: Math.cos(Date.now() / 300 + i) })), 125);
   meters.forEach((m) => (m.bytes = 0)); projMeter.bytes = 0;
   const t0 = Date.now();
-  await sleep(3000);
+  // Watch the whole window, not just its end: the wiggle can bring a bug back to where it started (a 1-in-8 flake).
+  const x0 = first.xd;
+  let maxMove = 0;
+  while (Date.now() - t0 < 3000) {
+    maxMove = Math.max(maxMove, Math.hypot(first.xd - x0, first.zd - z0) / 10);
+    await sleep(50);
+  }
   clearInterval(wiggle);
   const secs = (Date.now() - t0) / 1000;
-  check(first.zd !== z0, `a bug moved on the projector (z ${z0 / 10} -> ${first.zd / 10} m)`);
+  check(maxMove >= 0.3, `a bug moved on the projector (up to ${maxMove.toFixed(1)} m from its start)`);
   const allFinite = [...projState.bugs.values()].every((b: any) => Number.isFinite(b.xd) && Number.isFinite(b.zd));
   check(allFinite, "no NaN/Infinity positions after junk input");
 

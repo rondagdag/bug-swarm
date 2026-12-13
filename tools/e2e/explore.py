@@ -141,7 +141,7 @@ async def main():
         await proj.screenshot(path=SHOT+"p2-carrying.png")
         await asyncio.sleep(0.3)
         st = await phones[0].text_content("#status")
-        note(("carrying" in st) or not me["carrying"], f"phone says it's carrying: '{st}'")
+        note(("GOT ONE" in st) or not me["carrying"], f"phone says it's carrying: '{st}'")  # copy since #59
         if me["carrying"]:
             before = s["stolen"]
             await drive_to(proj, phones[0], stick0, names[0], target["x"] + side, target["z"] + 1.5, tol=1.0, timeout=6, stop=False)
@@ -190,11 +190,15 @@ async def main():
         # --- 5. Wait for the round to end: results card + phones ---
         s = await state(proj)
         await asyncio.sleep(max(0, s["timeLeft"]) + 1.5)
+        # Since #66 a highlight reel (~5 s, longer with slow-mo) can play before the results card.
+        try: await proj.wait_for_function("getComputedStyle(document.getElementById('result')).display !== 'none'", timeout=15000)
+        except PlaywrightTimeoutError: pass
         vis = await proj.is_visible("#result")
         card = " ".join((await proj.text_content("#resultBody") or "").split())
         note(vis and "kept" in card, f"results card: '{card[:160]}'")
-        p0 = await phones[0].text_content("#status")
-        note("stole" in p0, f"phone 0 end-of-round line: '{p0}'")
+        # Since #64 the round result is on the phone's state card; the small line says "round over".
+        p0 = " ".join(((await phones[0].text_content("#card")) or "").split())
+        note("stole" in p0, f"phone 0 end-of-round card: '{p0}'")
         await proj.screenshot(path=SHOT+"p2-result.png")
         await phones[0].screenshot(path=SHOT+"p2-phone-end.png")
 
