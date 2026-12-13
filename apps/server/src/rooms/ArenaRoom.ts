@@ -27,6 +27,7 @@ import { Breaker, CallBudget, shownState } from "../brains/decision/breaker.ts";
 import { dailyBudget, decisionClient } from "../brains/decision/runtime.ts";
 import { TickLog, Window } from "../log.ts";
 import { botContext, botStreams, greedy, type Policy } from "../sim/bots.ts";
+import { aimFor } from "./aim.ts";
 import { CloseCalls, RALLY_COOLDOWN_MS, RALLY_MS, botsWanted, followerInput, pickFollowers, policiesByRank, type CloseCallKind, type Rally } from "./solo.ts";
 
 const BOT_TICK_MS = 100; // bots steer 10 times a second, like the bench (§10.2)
@@ -573,6 +574,7 @@ export class ArenaRoom extends Room {
         roundTokens: sim.roundScore,
         rallyReadyAt: this.meta.get(client.sessionId)?.rallyReadyAt ?? 0,
         squad: this.rallies.get(client.sessionId)?.followers.length ?? 0,
+        aim: aimFor(this.world, client.sessionId),
       };
       client.send("status", { ...status, now: this.world.now });
     }
