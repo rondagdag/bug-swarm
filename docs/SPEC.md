@@ -153,6 +153,7 @@ With 1–2 players, every Rules threshold except hunt is out of reach (shockwave
 - **SOLO-6** Close calls: coming within 1 m of zap range and escaping past 2 m alive, or being alive within 1 m outside a shockwave when it fires, gives +1 personal score and a "CLOSE CALL!" flash. 3 s cooldown per player, at most 5 per player per round (so kiting a guarding Guardian can't take over). Team tokens are unaffected.
 - **SOLO-7** Personal goal: ★ / ★★ / ★★★ for 2 / 4 / 6 tokens in a round, on the phone during and after the round and on the results card.
 - **SOLO-8** Spotlight: when 1–3 humans play among bots, the projector outlines them and keeps their name tags up. World labels sit under the HUD panels.
+- **SOLO-9** Rally squad: during a round, a human's 📣 RALLY button pulls the 6 nearest free bots (within 30 m) into their squad for 8 s (12 s cooldown; no cooldown if no bot is free). Followers trail the leader in a ring; when the leader is within 6 m of an open rack they fan out inside pickup range and grab there; a follower that picks up runs to the exit. Squad bots wear a ring in the leader's colour on the projector, with a "RALLY!" pop and horn. Live room only: the bench never runs it, and bots return to their bench policy when the rally ends, so SOLO-3 holds whenever nobody is rallying.
 
 ---
 
