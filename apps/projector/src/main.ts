@@ -97,7 +97,7 @@ async function main() {
   // ---------- state -> HUD ----------
   const state: any = room.state;
   // Opt-in hook for end-to-end tests: exposes only state this page already renders.
-  if (new URLSearchParams(location.search).has("debug")) (window as any).__bs = { state, sessionId: room.sessionId, presenter: (m: unknown) => room.send("presenter", m) };
+  if (new URLSearchParams(location.search).has("debug")) (window as any).__bs = { state, sessionId: room.sessionId, presenter: (m: unknown) => room.send("presenter", m), ...scene.debug };
   const FALLBACK_WHY: Record<string, string> = { forced: "offline", budget: "budget", open: "breaker open", "half-open": "retrying", off: "not set up", closed: "waiting" };
   const BREAKER_LABEL: Record<string, string> = { closed: "online", open: "breaker OPEN (10 s)", "half-open": "trying again", budget: "out of BUDGET", forced: "forced OFFLINE" };
   // SOLO-1: the bot target last asked for, until the state catches up, so fast "]" "]" presses add up.

@@ -4,20 +4,24 @@ A browser game for live talks. The audience joins on their phones as bugs and tr
 
 It's a demo of one pattern: a **fast decision model** for repeated, fixed-option choices, a **rules fallback** when the network fails, and a **slow agent** that reviews each round and proposes one improvement.
 
-> Status: Phase 1. Phones join from a QR code and move their bugs on the big screen. Tokens, the Guardian's moves and the AI brains arrive in Phases 2–4.
+> Status (Dec 2026): Phases 0–4.5 are merged. A full round plays on phones and the big screen: tokens, zaps, rounds, the Random / Rules / Decision brains with breaker and budgets, and bot teammates for small crowds. Next: the benchmark and article (Phase 5, freeze Jan 2), then the Coach and polish (Phase 6). Still open: one live Azure Decision round, the Azure deploy and a real-phone test. Progress table: [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md#progress-as-of-2026-12-13).
 
 ## What's in here
 
 | Path | What it is |
 |---|---|
-| `docs/SPEC.md` | Technical spec (v0.2). Requirement IDs like `G-7` or `AI-9` are used in issues, PRs and tests |
-| `docs/IMPLEMENTATION_PLAN.md` | Phases, dates, tasks and done criteria |
+| `docs/SPEC.md` | Technical spec (v0.4). Requirement IDs like `G-7` or `AI-9` are used in issues, PRs and tests |
+| `docs/IMPLEMENTATION_PLAN.md` | Phases, dates, tasks, done criteria and the progress table |
+| `docs/results` | Balance sweep results (Phase 3) |
 | `packages/shared` | Game constants, balance formulas, types and names shared by every app |
 | `apps/server` | Node + TypeScript + Colyseus game server, pure sim core in `src/sim` |
 | `apps/projector` | Babylon.js big-screen view, served at `/screen/` |
 | `apps/phone` | Phone controller, served at `/` |
 | `apps/coach` | .NET Agent Framework coach *(Phase 6)* |
 | `tools/latency-test` | Phase 0 spike: Decision latency + quality check |
+| `tools/bench` | Headless runner, balance sweep and benchmark (`npm run bench`, `npm run sweep`) |
+| `tools/fake-decision` | Local stand-in for the Decision endpoint, for tests without Azure |
+| `tools/e2e` | Browser end-to-end runs (`explore.py`, `solo.py`) |
 | `.github/project` | Milestones and issues for the plan, plus a script to create them |
 
 ## Run it
