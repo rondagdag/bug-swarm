@@ -7,11 +7,12 @@
  *  - bug: a phone. Joins by room ID with a signed join token; never receives world state.
  */
 import { Room, ServerError, type Client } from "colyseus";
+import { appendFile, mkdir } from "node:fs/promises";
 import { StateView } from "@colyseus/schema";
 import { randomInt } from "node:crypto";
 import {
-  BOT_COLOR, BOT_TARGET_MAX, BUG_COLORS, BUG_SHAPES, RACKS, SIM_STEP_MS, randomBugName, starsFor, zoneOf,
-  type BrainName, type PhoneStatus, type PresenterMsg, type RoundResult,
+  BOT_COLOR, BOT_TARGET_MAX, BUG_COLORS, BUG_SHAPES, OPTION_SET_V1, RACKS, SIM_STEP_MS, randomBugName, starsFor, zoneOf,
+  type BrainName, type CoachDecisionMsg, type CoachMsg, type CoachProposal, type OptionSet, type PhoneStatus, type PresenterMsg, type RoundResult,
 } from "@bugswarm/shared";
 import { ArenaState, Bug, Guardian, Rack } from "./state.ts";
 import { config } from "../config.ts";
@@ -26,6 +27,7 @@ import { realtimeDecisionBrain, type RealtimeDecisionBrain } from "../brains/dec
 import { Breaker, CallBudget, shownState } from "../brains/decision/breaker.ts";
 import { dailyBudget, decisionClient } from "../brains/decision/runtime.ts";
 import { TickLog, Window } from "../log.ts";
+import { MomentTracker, applyProposal, askCoach, offlineSummary, withOptionSet } from "../coach.ts";
 import { botContext, botStreams, greedy, type Policy } from "../sim/bots.ts";
 import { CloseCalls, RALLY_COOLDOWN_MS, RALLY_MS, botsWanted, followerInput, pickFollowers, policiesByRank, type CloseCallKind, type Rally } from "./solo.ts";
 
@@ -80,6 +82,13 @@ export class ArenaRoom extends Room {
   private nextIdentity = 0;
   /** Bumped when open join turns off, so tokens handed out by /api/join stop working. */
   private openJoinEpoch = 0;
+  // Coach (SPEC §6). The option set is what Decision scores with; approved proposals replace it (CO-5).
+  private optionSet: OptionSet = OPTION_SET_V1;
+  private optionVersion = 1;
+  private pendingProposal: { round: number; proposal: CoachProposal } | null = null;
+  private lastCoach: CoachMsg | null = null;
+  private coachSeq = 0;
+  private moments = new MomentTracker();
 
   onCreate(options: { role?: string; key?: string }) {
     // Only the presenter can create a room (NET-1).
@@ -143,6 +152,7 @@ export class ArenaRoom extends Room {
     client.view.add(this.state);
     this.addAllBugs(client);
     if (auth.role === "presenter") client.send("lobby", this.lobbyInfo());
+    if (this.lastCoach) client.send("coach", this.lastCoach); // a projector reload keeps the coach card
   }
 
   async onDrop(client: Client) {
@@ -361,7 +371,9 @@ export class ArenaRoom extends Room {
         this.rebalanceBots();
         break;
       }
-      default: break; // approve / reject arrive with the coach (Phase 6)
+      case "approve": this.decideProposal(true); break;
+      case "reject": this.decideProposal(false); break;
+      default: break;
     }
     client.send("lobby", this.lobbyInfo());
   }
@@ -379,14 +391,16 @@ export class ArenaRoom extends Room {
     else if (name === "rules") this.brain = rulesBrain();
     else if (name === "guard") this.brain = guardBrain();
     else {
-      const client = decisionClient();
+      const base = decisionClient();
       // Not configured: Rules labelled FALLBACK, same as an open breaker.
+      const client = base ? withOptionSet(base, this.optionSet) : null;
       this.brain = client
         ? (this.decision = realtimeDecisionBrain({ client, breaker: this.breaker, budgets: [this.eventBudget, dailyBudget], brainTickMs: config.brainTickMs, gate: this.decisionGate }))
         : decisionStandIn();
     }
     this.state.brain = name;
-    this.state.optionSet = this.decision ? decisionClient()!.optionSetId : "v1";
+    this.state.optionSet = this.decision ? this.optionSet.id : "v1";
+    this.moments.reset(this.world.now);
     this.ticks = 0; this.fallbackTicks = 0;
     this.log.start(this.world.round, { brain: name, optionSet: this.state.optionSet, n: this.world.bugs.size, bots: this.bots.size, seed, brainTickMs: config.brainTickMs, breaker: this.state.guardian.breaker });
     this.brainTick();
@@ -406,6 +420,8 @@ export class ArenaRoom extends Room {
     this.world.round = 0;
     for (const b of this.world.bugs.values()) { b.score = 0; b.roundScore = 0; }
     this.results = [];
+    // A new session starts from the original wording.
+    this.optionSet = OPTION_SET_V1; this.optionVersion = 1; this.pendingProposal = null; this.lastCoach = null; this.coachSeq++;
     this.syncState();
   }
 
@@ -421,6 +437,7 @@ export class ArenaRoom extends Room {
     this.awardCloseCalls(this.closeCalls.dodges(this.world), "shockwave"); // judged where everyone stood at the blast
     this.ticks++;
     if (result.source === "fallback") this.fallbackTicks++;
+    this.moments.push(this.world.now, view, result.pick, result.source);
     // AI-14: every tick, with what the brain saw and what it did.
     this.log.tick({
       t: this.world.now, view, available: view.available_actions, scores: result.scores, scoresKind: result.scoresKind,
@@ -488,6 +505,65 @@ export class ArenaRoom extends Room {
       // `at` (sim ms) lets the phone tell this apart from a stale "playing" status still in flight.
       if (sim) c.send("roundEnd", { guardianWon: result.guardianWon, keptPct: result.keptPct, yourTokens: sim.roundScore, stars: starsFor(sim.roundScore), at: this.world.now });
       else c.send("roundResult", { ...result, history: this.results.slice(0, -1) });
+    }
+    void this.reviewRound(result);
+  }
+
+  // ---------- Coach (SPEC §6) ----------
+  /** Projector and spectators. Phones never get coach messages. */
+  private sendToScreens(type: string, msg: unknown) {
+    for (const c of this.clients) if ((c.auth as Auth | undefined)?.role !== "bug") c.send(type, msg);
+  }
+
+  private showCoach(msg: CoachMsg) {
+    this.lastCoach = msg;
+    this.sendToScreens("coach", msg);
+  }
+
+  /** CO-1: once per round end, never blocking the loop. A late answer for an older round is dropped. */
+  private async reviewRound(result: RoundResult) {
+    const seq = ++this.coachSeq;
+    this.pendingProposal = null;
+    if (!config.coachUrl) return this.showCoach({ round: result.round, text: offlineSummary(result, "Coach not configured"), source: "offline", proposal: null });
+    this.showCoach({ round: result.round, text: "The Coach agent is reviewing the round...", source: "thinking", proposal: null });
+    let msg: CoachMsg;
+    try {
+      msg = await askCoach(
+        { result, history: this.results.slice(0, -1), log: this.moments.summary(result.fallbackShare), optionSet: this.optionSet },
+        { url: config.coachUrl, key: config.coachKey || undefined, timeoutMs: config.coachTimeoutMs },
+      );
+    } catch (e) {
+      console.warn(`coach: round ${result.round} offline (${(e as Error).message})`);
+      msg = { round: result.round, text: offlineSummary(result), source: "offline", proposal: null };
+    }
+    if (seq !== this.coachSeq) return;
+    if (msg.proposal) this.pendingProposal = { round: result.round, proposal: msg.proposal };
+    this.showCoach(msg);
+  }
+
+  /** CO-5: A approves (new option set from the next round on), X rejects. Both are logged. */
+  private decideProposal(approved: boolean) {
+    const p = this.pendingProposal;
+    if (!p) return;
+    this.pendingProposal = null;
+    if (approved) {
+      this.optionVersion++;
+      this.optionSet = applyProposal(this.optionSet, p.proposal, this.optionVersion);
+    }
+    if (this.lastCoach) this.lastCoach = { ...this.lastCoach, proposal: null };
+    const msg: CoachDecisionMsg = { approved, optionSet: this.optionSet.id, round: p.round };
+    this.sendToScreens("coachDecision", msg);
+    console.info(`coach: proposal from round ${p.round} ${approved ? `approved -> ${this.optionSet.id}` : "rejected"}`);
+    void this.logDecision({ at: new Date().toISOString(), room: this.roomId, ...msg, proposal: p.proposal });
+  }
+
+  private async logDecision(entry: Record<string, unknown>) {
+    if (!config.logDir) return;
+    try {
+      await mkdir(config.logDir, { recursive: true });
+      await appendFile(`${config.logDir}/coach-decisions.jsonl`, JSON.stringify(entry) + "\n");
+    } catch (e) {
+      console.warn(`coach: could not log the decision: ${(e as Error).message}`);
     }
   }
 

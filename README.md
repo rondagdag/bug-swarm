@@ -4,7 +4,7 @@ A browser game for live talks. The audience joins on their phones as bugs and tr
 
 It's a demo of one pattern: a **fast decision model** for repeated, fixed-option choices, a **rules fallback** when the network fails, and a **slow agent** that reviews each round and proposes one improvement.
 
-> Status (Dec 2026): Phases 0–4.5 are merged. A full round plays on phones and the big screen: tokens, zaps, rounds, the Random / Rules / Decision brains with breaker and budgets, and bot teammates for small crowds. Next: the benchmark and article (Phase 5, freeze Jan 2), then the Coach and polish (Phase 6). Still open: one live Azure Decision round, the Azure deploy and a real-phone test. Progress table: [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md#progress-as-of-2026-12-13).
+> Status (Dec 2026): Phases 0–4.5 are merged. A full round plays on phones and the big screen: tokens, zaps, rounds, the Random / Rules / Decision brains with breaker and budgets, and bot teammates for small crowds. Next: the benchmark and article (Phase 5, freeze Jan 2), then polish (Phase 6). The Agent Framework Coach is in early (Phase 6, tasks 1–3). Still open: one live Azure Decision round, the Azure deploy and a real-phone test. Progress table: [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md#progress-as-of-2026-12-13).
 
 ## What's in here
 
@@ -17,11 +17,11 @@ It's a demo of one pattern: a **fast decision model** for repeated, fixed-option
 | `apps/server` | Node + TypeScript + Colyseus game server, pure sim core in `src/sim` |
 | `apps/projector` | Babylon.js big-screen view, served at `/screen/` |
 | `apps/phone` | Phone controller, served at `/` |
-| `apps/coach` | .NET Agent Framework coach *(Phase 6)* |
+| `apps/coach` | .NET 10 Microsoft Agent Framework Coach: reviews each round with tools, proposes one wording change ([guide](apps/coach/README.md)) |
 | `tools/latency-test` | Phase 0 spike: Decision latency + quality check |
 | `tools/bench` | Headless runner, balance sweep and benchmark (`npm run bench`, `npm run sweep`) |
 | `tools/fake-decision` | Local stand-in for the Decision endpoint, for tests without Azure |
-| `tools/e2e` | Browser end-to-end runs (`explore.py`, `solo.py`) |
+| `tools/e2e` | Browser end-to-end runs (`explore.py`, `solo.py`, `coach.py`) |
 | `.github/project` | Milestones and issues for the plan, plus a script to create them |
 
 ## Run it
@@ -33,6 +33,15 @@ npm run dev              # then open http://localhost:5173/#k=<ADMIN_KEY>
 ```
 
 Phones, spectators, tests and cloud deploy: [`docs/DEPLOY.md`](docs/DEPLOY.md).
+
+### The Coach (optional)
+
+```bash
+cd apps/coach/src && dotnet run          # .NET 10; scripted model by default, no Azure needed
+# in .env: COACH_URL=http://localhost:5080
+```
+
+After each round the projector shows the Coach's tip, the tools it called and its proposed wording change. Press `A` to approve or `X` to reject. With a Foundry chat deployment, set `COACH_DEPLOYMENT` (and `az login`). Details: [`apps/coach/README.md`](apps/coach/README.md).
 
 ## Phase 0 spike
 

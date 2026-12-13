@@ -16,3 +16,7 @@ The local fake answers using Rules with synthetic probabilities; it exercises th
 
 The projector exposes its state to the script only with `?debug` in the URL (state it already renders).
 Two checks are timing-sensitive and can report `BUG` on a slow machine without a product bug: the 0.75 s grab text, and reaching the grab spot within 0.4 m.
+
+## Coach run (`coach.py`)
+
+Plays a short Decision round, waits for the Coach card, checks the tool trace and the proposal diff, presses `A`, and checks the next Decision round uses `v2-coached`. Start the Coach first (`cd apps/coach/src && dotnet run`, scripted model) and add `COACH_URL=http://localhost:5080 BOT_TARGET=60 ROUND_SECONDS=20` to the server line above. With the Coach stopped, `COACH_DOWN=1 python tools/e2e/coach.py` checks the offline summary instead. `W`/`H` set the viewport (default 1920x1080).

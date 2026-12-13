@@ -9,6 +9,7 @@ import QRCode from "qrcode";
 import { ACTIONS, BOT_TARGET_MAX, GUARDIAN_WIN_KEEP_PCT, type Action, type RoundResult } from "@bugswarm/shared";
 import { createScene } from "./scene.ts";
 import { createAudio } from "./audio.ts";
+import { mountCoachCard } from "./coach-card.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const KEY_STORE = "bs.presenterKey", ROOM_STORE = "bs.roomId";
@@ -222,6 +223,7 @@ async function main() {
     $("result").style.display = "flex";
   };
   room.onMessage("roundResult", showResult);
+  const coachKey = mountCoachCard(room, $("result"), role === "presenter"); // CO-4/CO-5, beside the results card
 
   // ---------- presenter keys (PJ-4) ----------
   if (role === "presenter") {
@@ -244,6 +246,7 @@ async function main() {
       if (k === "j") room.send("presenter", { cmd: "openJoin" });
       if (k === "o") room.send("presenter", { cmd: "forceOffline" });  // AI-13: demo the fallback
       if (k === "b") room.send("presenter", { cmd: "raiseBudget" });   // AI-12: +1,000 calls
+      if (k === "a" || k === "x") coachKey(k === "a");                 // CO-5: approve / reject the Coach's proposal
       // SOLO-1: bot fill target, in steps of 5 ("[" fewer, "]" more).
       if (k === "[" || k === "]") {
         botWant = Math.min(BOT_TARGET_MAX, Math.max(0, (botWant ?? room.state.botTarget ?? 0) + (k === "]" ? 5 : -5)));

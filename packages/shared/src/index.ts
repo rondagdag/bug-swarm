@@ -175,8 +175,19 @@ export interface RoundResult {
   topThieves: { name: string; score: number; stars: number }[];
 }
 
-export interface CoachProposal { kind: "criteria" | "instructions"; action?: Action; before: string; after: string }
-export interface CoachMsg { round: number; text: string; source: "coach" | "offline"; proposal: CoachProposal | null }
+export interface CoachProposal { kind: "criteria" | "instructions"; action?: Action; before: string; after: string; why?: string }
+/** One tool call the Coach agent made (Agent Framework harness), for the projector's trace strip. */
+export interface CoachTraceStep { tool: string; note: string }
+/**
+ * `thinking`: sent at round end while the Coach works. `coach`: the agent's review.
+ * `offline`: the server's own summary (Coach down, slow or not configured, CO-4).
+ */
+export interface CoachMsg {
+  round: number; text: string; source: "thinking" | "coach" | "offline"; proposal: CoachProposal | null;
+  trace?: CoachTraceStep[]; model?: string; ms?: number;
+}
+/** Sent after the presenter approves (A) or rejects (X) a proposal (CO-5). */
+export interface CoachDecisionMsg { approved: boolean; optionSet: string; round: number }
 
 // ---------- identity (no free text; no real first names) ----------
 const ADJ = [
