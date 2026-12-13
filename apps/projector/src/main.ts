@@ -28,6 +28,11 @@ const serverUrl: string =
   import.meta.env.VITE_SERVER_URL ||
   (import.meta.env.DEV ? `${location.protocol}//${location.hostname}:2567` : location.origin);
 
+// Keep-alive for scale-to-zero hosting (DEP-1): Azure Container Apps scales on HTTP requests, and an open
+// WebSocket alone may not count, so the replica could be removed mid-talk ~5 min after the last request.
+// While a projector is open, a tiny request every 45 s keeps the one replica up (also under background-tab throttling).
+setInterval(() => { fetch(`${serverUrl}/health`, { cache: "no-store" }).catch(() => {}); }, 45_000);
+
 /** `html` is trusted static markup; `detail` (e.g. a server error) is shown as plain text. */
 function notice(html: string | null, detail = "") {
   $("notice").style.display = html ? "flex" : "none";
@@ -104,6 +109,7 @@ async function main() {
   const BREAKER_LABEL: Record<string, string> = { closed: "online", open: "breaker OPEN (10 s)", "half-open": "trying again", budget: "out of BUDGET", forced: "forced OFFLINE" };
   // SOLO-1: the bot target last asked for, until the state catches up, so fast "]" "]" presses add up.
   let botWant: number | null = null;
+  let shownJoined = 0;
   const hud = () => {
     if (botWant === state.botTarget) botWant = null;
     const humans = (state.nBugs ?? 0) - (state.nBots ?? 0);
@@ -121,6 +127,19 @@ async function main() {
     const inRound = state.phase === "playing" || state.phase === "ended";
     $("stats").style.display = inRound ? "block" : "none";
     $("howto").style.display = state.phase === "lobby" ? "block" : "none";
+    // Warm-up banner + join counter in the lobby; a PRACTICE tag while Random plays (key 1).
+    const practice = state.phase === "playing" && state.brain === "random";
+    $("warm").style.display = state.phase === "lobby" || practice ? "block" : "none";
+    $("warmTitle").textContent = practice ? "PRACTICE ROUND · THE GUARDIAN IS GUESSING" : "WARM-UP · SCAN & MOVE YOUR BUG";
+    $("warmSub").textContent = practice ? "Grab at a rack, run to the green exit" : "Find your colour + shape. New bugs wave 👋";
+    if (humans !== shownJoined) {
+      const el = $("joined");
+      el.textContent = String(humans);
+      $("joinedWord").textContent = humans === 1 ? "bug joined" : "bugs joined";
+      if (humans > shownJoined) { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
+      shownJoined = humans;
+    }
+    $("join").classList.toggle("mini", state.phase === "playing");
     if (inRound) {
       $("round").textContent = String(state.round);
       $("timer").textContent = String(state.timeLeft ?? 0);
@@ -222,13 +241,14 @@ async function main() {
     requestAnimationFrame(replayTick);
   };
 
+  const secs = (ms: number) => { const n = Math.max(1, Math.round(ms / 1000)); return `in ${n} second${n === 1 ? "" : "s"}`; };
   /** The three highlight tiles on the results card. */
   const highlightTiles = (h: Highlights) => {
     const tiles: [string, string, string][] = [];
     if (h.mvp) tiles.push(["🏆 MVP", h.mvp.name, `${h.mvp.tokens} token${h.mvp.tokens === 1 ? "" : "s"} stolen${h.mvp.zaps ? ` · zapped ${h.mvp.zaps}×` : " · never zapped"}`]);
-    if (h.heist) tiles.push(["💰 Biggest heist", `${h.heist.count} tokens`, `in ${Math.max(1, Math.round((h.heist.to - h.heist.from) / 1000))} seconds`]);
+    if (h.heist) tiles.push(["💰 Biggest heist", `${h.heist.count} tokens`, secs(h.heist.to - h.heist.from)]);
     if (h.close) tiles.push(["😱 Closest call", h.close.name, h.close.gapM < 0.1 ? "brushed the zap ring and got away" : `${h.close.gapM} m from a zap, and got away`]);
-    else if (h.combo) tiles.push(["🤖 Guardian combo", `${h.combo.count} zaps`, `in ${Math.max(1, Math.round((h.combo.to - h.combo.from) / 1000))} seconds`]);
+    else if (h.combo) tiles.push(["🤖 Guardian combo", `${h.combo.count} zaps`, secs(h.combo.to - h.combo.from)]);
     if (!tiles.length) return null;
     const wrap = document.createElement("div");
     wrap.className = "highlights";
