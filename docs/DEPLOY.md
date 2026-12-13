@@ -12,7 +12,9 @@ npm run dev                   # server :2567, projector :5173, phone :5174
 - Phones: scan the QR code on the projector. For real phones on your Wi-Fi, set `PHONE_URL=http://<your-laptop-LAN-IP>:5174` in `.env` first, and restart.
 - Spectator (read-only big screen): `http://localhost:5173/?room=<roomId>`.
 
-Presenter keys (Phase 1): `L` lock room · `J` open join by typed code · `Q` show/hide QR · `P` hide panel.
+Presenter keys: see the table in the [README](../README.md#presenter-keys). Stage flow and fallbacks: [DEMO_RUNSHEET.md](DEMO_RUNSHEET.md).
+
+Coach locally (optional): `cd apps/coach && uv sync && uv run python -m coach`, then `COACH_URL=http://localhost:5080` in `.env`. Add `COACH_DECIDE_SECONDS=0` if slides sit between a round and the approve. Details: [apps/coach/README.md](../apps/coach/README.md).
 
 ## Checks
 
@@ -20,6 +22,7 @@ Presenter keys (Phase 1): `L` lock room · `J` open join by typed code · `Q` sh
 npm run typecheck
 npm test                      # unit tests
 npm run smoke                 # real server + headless phones (BOTS=300 for a bigger crowd)
+cd apps/coach && uv run pytest   # Coach tests (scripted model, no Azure)
 ```
 
 ## Azure Container Apps (primary stage mode, DEP-1, DEP-5, issue #12)
@@ -34,9 +37,13 @@ One container runs everything: the Colyseus game server also serves the phone ap
                                           ▼
                               bug-swarm container (0-1 replica)
                               Node + Colyseus :8080
-                                          │  managed identity (no key)
-                                          ▼
-                              Microsoft Decision in Foundry
+                               │                      │ internal ingress + COACH_KEY
+                               │ managed identity     ▼
+                               │ (no key)      bug-swarm-coach (0-1 replica)
+                               │               Python + Agent Framework :8080
+                               ▼                      │ managed identity
+                     Microsoft Decision  ◄────────────┘ chat model (e.g. gpt-4.1-mini)
+                     in Foundry          same Foundry resource
 ```
 
 ### Why these settings
@@ -120,7 +127,7 @@ The app scales to zero on its own and wakes on the next visit. How it works ([Mi
 | Projector laptop sleeps or tab closes mid-talk | No more pings. ~5 min later the replica can go, and the room with it. |
 | `infra/scale.sh on` | Pinned to 1 replica. No cold start, no idle risk. Billed while pinned. |
 
-**For a real talk, pin it.** Run `infra/scale.sh on` ~10 minutes before, and `infra/scale.sh auto` right after. Auto mode is for rehearsals and playtests.
+**For a real talk, pin it.** Run `infra/scale.sh on` ~10 minutes before, and `infra/scale.sh auto` right after. Auto mode is for rehearsals and playtests. `scale.sh` pins the game app only; the Coach stays 0–1 and the game wakes it at each round start.
 
 ### Every event
 
@@ -141,8 +148,9 @@ Redeploy after a code change: `infra/deploy.sh` (keeps the existing secrets, lea
 | Pinned on and idle 24/7 (if you forget `auto`) | ~$24 |
 | Pinned on and busy 24/7 (upper bound) | ~$79 |
 | Container registry (Basic), always | ~$5 |
+| Coach app (0.5 vCPU / 1 GiB, scales to zero) | ~$0 idle; wakes at each round start |
 
-Rates: $0.000024/vCPU-s active, $0.000003/vCPU-s idle, $0.000003/GiB-s memory; free grant 180,000 vCPU-s + 360,000 GiB-s per month ([Azure pricing](https://azure.microsoft.com/pricing/details/container-apps/), rates via [DevZero summary of the Retail Prices API](https://www.devzero.io/blog/azure-container-apps-pricing)). A 1-hour talk at 1 vCPU / 2 GiB is about $0.11. Decision calls are billed separately and capped by `EVENT_CALL_CAP` / `DAILY_CALL_CAP`.
+Rates: $0.000024/vCPU-s active, $0.000003/vCPU-s idle, $0.000003/GiB-s memory; free grant 180,000 vCPU-s + 360,000 GiB-s per month ([Azure pricing](https://azure.microsoft.com/pricing/details/container-apps/), rates via [DevZero summary of the Retail Prices API](https://www.devzero.io/blog/azure-container-apps-pricing)). A 1-hour talk at 1 vCPU / 2 GiB is about $0.11. Model calls are billed separately: Decision ≈ $0.20 per hour of play at a 500 ms tick ($0.042 per 1M input tokens, ~677 tokens per call, output free), capped by `EVENT_CALL_CAP` / `DAILY_CALL_CAP`. The Coach on gpt-4.1-mini is ≈ $0.002–0.003 per round, capped by `COACH_CALL_CAP`.
 
 ### Tear down
 

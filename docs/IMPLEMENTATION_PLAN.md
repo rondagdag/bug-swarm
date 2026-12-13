@@ -6,19 +6,20 @@ Changes from v0.1: Phase 0 now also gates on decision **quality** and cost. The 
 
 ---
 
-## Progress (as of 2026-12-13)
+## Progress (as of 2026-12-13, evening)
 
-Phases 1–4.5 are merged, well ahead of the target dates. Two items still need Ron.
+Phases 1–4.5 are merged, well ahead of the target dates. Phase 6's Coach landed early for the Dec 14 Agent Framework demo. Still open: one live Azure round (Decision + Coach), the real-phone test, and the full benchmark run.
 
 | Phase | Status | Where |
 |---|---|---|
-| 0. Spike | Quality 14/15 ✅, p95 196–217 ms → `BRAIN_TICK_MS=500` ✅, sample saved ✅. OQ-8 pricing still to record (#1) | `docs/results/phase0.md` |
-| 1–2. Skeleton, sim core, gameplay | Merged | PRs to #49 |
+| 0. Spike | Quality 14/15 ✅, p95 196–217 ms → `BRAIN_TICK_MS=500` ✅, sample saved ✅. Pricing known: $0.042 per 1M input tokens, output free (≈ $0.03 per 1k calls). Rate limits (OQ-8) still to record (#1) | `docs/results/phase0.md`, `docs/results/cost-check.md` |
+| 1–2. Skeleton, sim core, gameplay | Merged. Azure deploy scripts merged (#55); **first live deploy + real-phone test pending** | PRs to #49, #55, `docs/REAL_PHONE_TEST.md` |
 | 3. Brains + balance | Merged. Rules wins 43 / 57 / 45% at N = 20 / 100 / 300 | PR #50 |
 | 4. Decision | Merged, tested against a local fake. **Needs one live Azure round** (DoD) | PR #52 |
-| 4.5 Small-crowd play | Merged. HUD follow-up: the camera now keeps the arena clear of the panels | PRs #53, #54 |
-| 5. Benchmark + article | In progress (draft PR #56) | `tools/bench` |
-| 6. Coach | Started early for the Dec 14 demo: Coach service, server flow, projector card, approve/reject (tasks 1–3 minus replay). Needs one live run with a Foundry chat deployment | `apps/coach`, `apps/server/src/coach.ts`, `apps/projector/src/coach-card.ts` |
+| 4.5 Small-crowd play | Merged, plus rally squad (SOLO-9) | PRs #53, #54, #62 |
+| Demo polish (Dec 13) | Merged: game feel + sound (#59–61), HUD scaling (#58), phone state card + guide arrow + auto-grab (#64), warm-up lobby (#65), thought bubble + highlight reel (#66), 3D look + holiday skin (#70), pre-demo fixes (#72), optional phone 3D view (#73/#74), run-sheet (`docs/DEMO_RUNSHEET.md`) | PRs #58–#75 |
+| 5. Benchmark + article | Tasks 1–2 tooling merged (cost check, grid, #56). **Full grid run in progress** on Ron's Mac; article outline drafted | `tools/bench`, `docs/results/` |
+| 6. Coach | Tasks 1–3 merged early (#69): Python + Agent Framework Coach, server flow, projector card, approve/reject, cloud deploy as a second app. Replay view not started. Needs one live run on a Foundry chat deployment | `apps/coach`, `apps/server/src/coach.ts`, `apps/projector/src/coach-card.ts`, `infra/deploy.sh` |
 | 7 | Not started | |
 
 ## Overview
@@ -185,8 +186,8 @@ Added after a playtest: with 1–2 players every Rules threshold except hunt is 
 1. ✅ `apps/coach`: Python (FastAPI) service, `/coach` + `/health`, Agent Framework agent with tools and a guardrail tool (CO-6, CO-8); scripted model for tests and backup (CO-10). Live run on the chosen Foundry model (OQ-6) still to do.
 2. ✅ Server: post on round end, offline summary fallback, option-set versioning, approve/reject flow (CO-5, CO-9).
 3. ✅ Projector: coach card with the word diff and tool trace. Replay view (REPLAY-1, stretch) not started.
-4. Polish: CC0 sounds, `ASSETS.md`, colorblind check, big HUD type, QR legibility from 15 m.
-5. Second container for the coach (`apps/coach/Dockerfile` exists; deploy script not yet); hosted solo mode (bots + one phone, public-room limits).
+4. Polish: ~~sounds~~ (synthesized, no asset files, PJ-1d ✅), ~~HUD scaling~~ (#58 ✅), `ASSETS.md`, colorblind check, QR legibility from 15 m.
+5. ✅ Second container for the coach (`infra/deploy.sh` step 5: internal ingress, scale to zero, managed identity). Still open: hosted solo mode (bots + one phone, public-room limits).
 6. **Jan 6: publish the article, make the repo public.**
 
 **DoD:** acceptance criteria 1–6 pass in the cloud.

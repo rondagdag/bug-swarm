@@ -61,7 +61,7 @@
     {"m": 5, "t": "Security gate before the repo goes public", "l": ["phase-5","security"], "b": "gitleaks on full history, dist/ grep, presenter key + join token review, NFR-5 limits on."},
     {"m": 5, "t": "Article: fill results, freeze Jan 2", "l": ["phase-5","article"], "b": "Draft exists. Results labelled bots-only. Story per STORY-1."},
 
-    {"m": 6, "t": "Coach service (.NET Agent Framework): /coach + /health, wording-only proposals", "l": ["phase-6","ai"], "b": "CO-1..CO-7."},
+    {"m": 6, "t": "Coach service (Python Agent Framework): /coach + /health, wording-only proposals", "l": ["phase-6","ai"], "b": "CO-1..CO-7."},
     {"m": 6, "t": "Coach flow on the server + approve/reject + option-set versioning", "l": ["phase-6","server","projector"], "b": "CO-4, CO-5."},
     {"m": 6, "t": "Replay view (stretch)", "l": ["phase-6","projector"], "b": "REPLAY-1. Cut #2 if late."},
     {"m": 6, "t": "Polish: CC0 sounds + ASSETS.md, colorblind check, big HUD type, QR legibility", "l": ["phase-6","projector"], "b": "NFR-7, NFR-9."},

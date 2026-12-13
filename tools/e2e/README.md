@@ -20,3 +20,11 @@ Two checks are timing-sensitive and can report `BUG` on a slow machine without a
 ## Coach run (`coach.py`)
 
 Plays a short Decision round, waits for the Coach card, checks the tool trace and the proposal diff, presses `A`, and checks the next Decision round uses `v2-coached`. Start the Coach first (`cd apps/coach && uv run python -m coach`, scripted model) and add `COACH_URL=http://localhost:5080 BOT_TARGET=60 ROUND_SECONDS=20` to the server line above. With the Coach stopped, `COACH_DOWN=1 python tools/e2e/coach.py` checks the offline summary instead. `W`/`H` set the viewport (default 1920x1080).
+
+## Solo run (`solo.py`)
+
+One human against a full arena of bot teammates (SOLO-1..8). Start the server with bots on (default target 20) and `ROUND_SECONDS=45`, then `python3 tools/e2e/solo.py`. `CHROME` points at a Chrome binary if Playwright's own isn't installed.
+
+## Crowd run (`crowd.py`)
+
+The demo night in a box: a presenter projector plus ~20 phones, each its own browser context, play Practice, Rules and Decision rounds. Phones follow their own guide arrow and auto-grab. It checks join, the warm-up counter, waving bugs, the HUD at 720p / 1080p / 4K, RALLY, mute, late join, a dropped phone, the thought bubble, the highlight reel, the results card and round restart. Start the fake Decision and a server with `ROUND_SECONDS=40`, then `python3 tools/e2e/crowd.py`. Env: `BASE`, `ADMIN_KEY`, `SHOTS`, `PHONES` (default 20), `CHROME`.

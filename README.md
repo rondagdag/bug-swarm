@@ -4,24 +4,28 @@ A browser game for live talks. The audience joins on their phones as bugs and tr
 
 It's a demo of one pattern: a **fast decision model** for repeated, fixed-option choices, a **rules fallback** when the network fails, and a **slow agent** that reviews each round and proposes one improvement.
 
-> Status (Dec 2026): Phases 0–4.5 are merged. A full round plays on phones and the big screen: tokens, zaps, rounds, the Random / Rules / Decision brains with breaker and budgets, and bot teammates for small crowds. Next: the benchmark and article (Phase 5, freeze Jan 2), then polish (Phase 6). The Agent Framework Coach is in early (Phase 6, tasks 1–3). Still open: one live Azure Decision round, the Azure deploy and a real-phone test. Progress table: [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md#progress-as-of-2026-12-13).
+> Status (Dec 13, 2026): Phases 0–4.5 are merged, and the Phase 6 Coach landed early for the Dec 14 Agent Framework demo. A full round plays on phones and the big screen: Random / Rules / Decision brains with breaker and budgets, bot teammates, a Python Agent Framework Coach with approve/reject, a 3D big screen with a holiday skin, and an optional 3D phone view. Azure deploy scripts are in `infra/`. Still open: the first live Azure round (Decision + Coach), the real-phone test, and the full Phase 5 benchmark run (article freeze Jan 2). Progress table: [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md#progress-as-of-2026-12-13-evening).
 
 ## What's in here
 
 | Path | What it is |
 |---|---|
-| `docs/SPEC.md` | Technical spec (v0.4). Requirement IDs like `G-7` or `AI-9` are used in issues, PRs and tests |
+| `docs/SPEC.md` | Technical spec (v0.6). Requirement IDs like `G-7` or `AI-9` are used in issues, PRs and tests |
 | `docs/IMPLEMENTATION_PLAN.md` | Phases, dates, tasks, done criteria and the progress table |
-| `docs/results` | Balance sweep results (Phase 3) |
+| `docs/DEPLOY.md` | Local dev, checks, Azure deploy (game + Coach), scale to zero, cost |
+| `docs/DEMO_RUNSHEET.md` | One-page presenter run-sheet: timeline, keys, fallbacks |
+| `docs/REAL_PHONE_TEST.md` | iPhone + Android test plan over cellular |
+| `docs/results` | Phase 0 spike, balance sweep (Phase 3), benchmark cost check (Phase 5) |
+| `infra` | `deploy.sh` (Azure Container Apps: game + Coach), `scale.sh on\|auto\|down` |
 | `packages/shared` | Game constants, balance formulas, types and names shared by every app |
 | `apps/server` | Node + TypeScript + Colyseus game server, pure sim core in `src/sim` |
 | `apps/projector` | Babylon.js big-screen view, served at `/screen/` |
 | `apps/phone` | Phone controller, served at `/` |
 | `apps/coach` | Python Microsoft Agent Framework Coach: reviews each round with tools, proposes one wording change ([guide](apps/coach/README.md)) |
 | `tools/latency-test` | Phase 0 spike: Decision latency + quality check |
-| `tools/bench` | Headless runner, balance sweep and benchmark (`npm run bench`, `npm run sweep`) |
+| `tools/bench` | Headless runner, balance sweep, cost check and benchmark grid (`npm run bench`, `npm run sweep`, `npm run cost -w tools/bench`, `npm run grid -w tools/bench`) |
 | `tools/fake-decision` | Local stand-in for the Decision endpoint, for tests without Azure |
-| `tools/e2e` | Browser end-to-end runs (`explore.py`, `solo.py`, `coach.py`) |
+| `tools/e2e` | Browser end-to-end runs (`explore.py`, `solo.py`, `coach.py`, `crowd.py`) |
 | `.github/project` | Milestones and issues for the plan, plus a script to create them |
 
 ## Run it
@@ -66,6 +70,29 @@ Everything is a chunky toy model built in code from Babylon.js shapes (no asset 
 **Camera:** in the lobby it slowly orbits, and you can drag it with the mouse. It snaps back to the game view when a round starts. `C` sends it home and stops the orbit.
 
 **Holiday skin 🎄:** press `H` (or open `/screen/?theme=holiday`). Gremlins of Christmas: grumpy green gremlins in Santa hats steal wrapped presents from present-stack towers, guarded by a Santa-bot, in the snow, with sleigh bells. It's draw only: the sim, the bench and the rules are the same.
+
+## Presenter keys
+
+Open the projector with `/screen/#k=<ADMIN_KEY>`. `P` shows the panel.
+
+| Key | Does | Key | Does |
+|---|---|---|---|
+| `1` / `2` / `3` | Start Random (practice) / Rules / Decision | `S` | Stop the round |
+| `R` `R` | Reset scores (two presses within 2 s) | `Enter` / `Esc` | Close results + Coach card (`Enter` skips the reel) |
+| `A` / `X` | Approve / reject the Coach's proposal | `O` | Force offline (demo the fallback) |
+| `[` / `]` | Bots −5 / +5 | `B` | Event budget +1,000 calls |
+| `Q` | QR on/off | `J` | Open join by typed room code |
+| `L` | Lock the room | `M` | Mute |
+| `C` | Camera home | `H` | Holiday skin |
+
+Stage flow, fallbacks and cost: [`docs/DEMO_RUNSHEET.md`](docs/DEMO_RUNSHEET.md).
+
+## On the phone
+
+- A stick to move and a dash button. A one-glance state card says what to do: `GO GRAB` (with an arrow to the nearest open rack), `GRABBING`, `RUN HOME` (arrow to the exit), `ZAPPED`.
+- Let go of the stick within 6 m of a rack and auto-grab walks your bug in.
+- 📣 RALLY pulls nearby bots into your squad for 8 s.
+- 🎥 **3D** (optional, off by default): a chase-cam view of your bug, the Guardian, the towers and the nearest bugs. Phones in 2D still get no world state.
 
 ## Phase 0 spike
 
