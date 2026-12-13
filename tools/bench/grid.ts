@@ -3,6 +3,7 @@
  *
  *   npm run grid -w tools/bench                                  # Random + Rules, full grid, 1,000 rounds/cell
  *   npm run grid -w tools/bench -- --rounds 50 --out /tmp/x      # quick look
+ *   npm run grid -w tools/bench -- --brains decision --decision-mix greedy --n 100,300 --decision-rounds 30 --realtime-rounds 0
  *   npm run grid -w tools/bench -- --brains rules,decision --fake --decision-rounds 5 --realtime-rounds 1 --seconds 10
  *
  * Decision needs AZURE_ENDPOINT + DEPLOYMENT_NAME (or --fake). The cost plan (BENCH-7) is checked against
@@ -177,7 +178,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const lockClient = createDecisionClient({ endpoint, deployment, apiKey, timeoutMs: 10_000, tokenProvider });
     // Realtime uses the live timeout rule (AI-10: 0.9 × tick).
     const rtClient = createDecisionClient({ endpoint, deployment, apiKey, timeoutMs: Math.round(0.9 * tickMs), tokenProvider });
-    const mix: MixName = "mixed";
+    // BENCH-4 plays Decision on `mixed`; --decision-mix greedy is an add-on run (not part of the plan).
+    const mix = arg("decision-mix", "mixed") as MixName;
     const base = { mix, seconds };
     const statsRow = (s: { calls: number; failures: number; fallbackShare: number; latencies: number[] }) =>
       ({ calls: s.calls, failures: s.failures, fallbackShare: s.fallbackShare, p50Ms: quantile(s.latencies, 0.5), p95Ms: quantile(s.latencies, 0.95), latencies: [...s.latencies] });
