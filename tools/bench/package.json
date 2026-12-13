@@ -7,6 +7,8 @@
     "start": "tsx run.ts",
     "sweep": "tsx sweep.ts",
     "confirm": "tsx confirm.ts",
+    "cost": "tsx cost.ts",
+    "grid": "tsx grid.ts",
     "test": "vitest run",
     "typecheck": "tsc -p ."
   },
