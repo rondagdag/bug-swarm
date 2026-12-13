@@ -9,9 +9,9 @@ import QRCode from "qrcode";
 import { ACTIONS, BOT_TARGET_MAX, GUARDIAN_WIN_KEEP_PCT, type Action, type RoundResult } from "@bugswarm/shared";
 import { createScene } from "./scene.ts";
 import { createAudio } from "./audio.ts";
-import { isBlip } from "./thought.ts";
 import { HighlightTracker, type Highlights } from "./highlights.ts";
 import { createPlayer, createRecorder } from "./replay.ts";
+import { isBlip } from "./thought.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const KEY_STORE = "bs.presenterKey", ROOM_STORE = "bs.roomId";
