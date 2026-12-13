@@ -22,7 +22,8 @@ export interface Box { left: number; top: number; right: number; bottom: number 
  */
 const MIN_BOX = {
   // #brainPanel: 600 px + padding, five 40 px bars + header, 20 px from the bottom-left.
-  brainPanel: (w: number, h: number, k: number): Box => ({ left: 0, top: h - 330 * k, right: 690 * k, bottom: h }),
+  // The lobby's #howto (640 px + padding) takes the same corner and is a little wider, so this covers both.
+  brainPanel: (w: number, h: number, k: number): Box => ({ left: 0, top: h - 330 * k, right: 712 * k, bottom: h }),
   // #join: 260 px QR + padding and text, 20 px from the top-right.
   join: (w: number, _h: number, k: number): Box => ({ left: w - 330 * k, top: 0, right: w, bottom: 400 * k }),
 };
