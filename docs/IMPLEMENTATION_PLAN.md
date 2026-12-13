@@ -1,22 +1,22 @@
 # Bug Swarm vs. the Guardian — Implementation Plan
 
-Status: **draft v0.3** · Builds against [SPEC.md](./SPEC.md) v0.4 · Last updated: 2026-11-29 · Targets: article freeze **Jan 2**, article published **Jan 6**, Plano beta **~Jan 14, 2027**
+Status: **draft v0.3** · Builds against [SPEC.md](./SPEC.md) v0.4 · Last updated: 2026-12-13 · Targets: article freeze **Jan 2**, article published **Jan 6**, Plano beta **~Jan 14, 2027**
 
 Changes from v0.1: Phase 0 now also gates on decision **quality** and cost. The sim core and headless bench come early. A balance-tuning step is added. Cloud deployment moves to Phase 1. The repo-public security gate moves before the article. A 2-day buffer is added.
 
 ---
 
-## Progress (as of 2026-11-29)
+## Progress (as of 2026-12-13)
 
-Phases 1–4 are merged, well ahead of the target dates; Phase 4.5 is in review. Two items still need Ron.
+Phases 1–4.5 are merged, well ahead of the target dates. Two items still need Ron.
 
 | Phase | Status | Where |
 |---|---|---|
-| 0. Spike | Quality 14/15 ✅. Raw response sample still to save (issue #4) | `tools/latency-test` |
+| 0. Spike | Quality 14/15 ✅, p95 196–217 ms → `BRAIN_TICK_MS=500` ✅, sample saved ✅. OQ-8 pricing still to record (#1) | `docs/results/phase0.md` |
 | 1–2. Skeleton, sim core, gameplay | Merged | PRs to #49 |
 | 3. Brains + balance | Merged. Rules wins 43 / 57 / 45% at N = 20 / 100 / 300 | PR #50 |
 | 4. Decision | Merged, tested against a local fake. **Needs one live Azure round** (DoD) | PR #52 |
-| 4.5 Small-crowd play | In review: CI green, independent and Copilot reviews done | PR #53 |
+| 4.5 Small-crowd play | Merged. HUD follow-up: the camera now keeps the arena clear of the panels | PRs #53, #54 |
 | 5–7 | Not started | |
 
 ## Overview
@@ -160,7 +160,7 @@ Added after a playtest: with 1–2 players every Rules threshold except hunt is 
 
 **DoD:** one human sees all five moves in a 90 s round (met: hunt 26, guard 87, shockwave 5, firewall 7, reboot 56); no change to the sim rules, brains, balance or bench (confirm run reproduces exactly).
 **Tests:** `solo.test.ts`; smoke section 8; `tools/e2e/solo.py`.
-**Follow-up:** humans can spawn under the bottom-left HUD panel at 1600×900; fix the spawn line or camera before Plano.
+**Follow-up (fixed):** humans could spawn under the bottom-left HUD panel at 1600×900. The projector camera now pans (and zooms out only if needed) so the whole arena clears the HUD panels (`apps/projector/src/framing.ts`); the sim's spawn line is unchanged. Windows smaller than about 1600×900 keep the old framing, since the fixed-size panels can't fit; the HUD would need to scale there.
 
 ---
 

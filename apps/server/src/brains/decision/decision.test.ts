@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { OPTION_SET_V1, type Action, type GuardianView } from "@bugswarm/shared";
+import { readFileSync } from "node:fs";
 import { parseDecision, ParseError } from "./parse.ts";
 import { buildRequest, createDecisionClient, DecisionError, type DecisionClient } from "./client.ts";
 import { Breaker, CallBudget, DailyBudget, shownState } from "./breaker.ts";
@@ -25,6 +26,15 @@ function view(available: Action[] = AVAIL): GuardianView {
 
 // ---------- parser (AI-8) ----------
 describe("parseDecision", () => {
+  it("parses the real Decision response saved in Phase 0 (OQ-1: scores are next_move.probabilities)", () => {
+    const sample = JSON.parse(readFileSync(new URL("../../../../../docs/decision-response-sample.json", import.meta.url), "utf8"));
+    const r = parseDecision(sample, ["hunt", "guard", "shockwave", "firewall"]);
+    expect(r.pick).toBe("shockwave");
+    expect(r.scoresKind).toBe("probs");
+    expect(r.scores.shockwave).toBeGreaterThan(0.98);
+    expect(r.scores.reboot).toBe(0);
+  });
+
   it("reads the pick and a probability map, renormalised over available actions", () => {
     const r = parseDecision({ answers: { next_move: { choice: "guard", probabilities: { hunt: 0.2, guard: 0.6, shockwave: 0.1, firewall: 0.1, reboot: 0.5 } } } }, AVAIL);
     expect(r.pick).toBe("guard");

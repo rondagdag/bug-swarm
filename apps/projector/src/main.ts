@@ -6,8 +6,9 @@
  */
 import { Client, type Room } from "@colyseus/sdk";
 import QRCode from "qrcode";
-import { ACTIONS, BOT_TARGET_MAX, type Action, type RoundResult } from "@bugswarm/shared";
+import { ACTIONS, BOT_TARGET_MAX, GUARDIAN_WIN_KEEP_PCT, type Action, type RoundResult } from "@bugswarm/shared";
 import { createScene } from "./scene.ts";
+import { createAudio } from "./audio.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const KEY_STORE = "bs.presenterKey", ROOM_STORE = "bs.roomId";
@@ -60,7 +61,10 @@ async function connect(): Promise<{ room: Room; role: "presenter" | "spectator" 
 
 async function main() {
   const canvas = $("c") as HTMLCanvasElement;
-  const scene = createScene(canvas);
+  const audio = createAudio();
+  // Browsers start audio only after a gesture: the presenter's first key, or a click from a spectator.
+  for (const ev of ["keydown", "pointerdown"]) window.addEventListener(ev, () => audio.unlock(), { capture: true });
+  const scene = createScene(canvas, audio);
 
   let room: Room, role: "presenter" | "spectator";
   try {
@@ -93,7 +97,7 @@ async function main() {
   // ---------- state -> HUD ----------
   const state: any = room.state;
   // Opt-in hook for end-to-end tests: exposes only state this page already renders.
-  if (new URLSearchParams(location.search).has("debug")) (window as any).__bs = { state, sessionId: room.sessionId, presenter: (m: unknown) => room.send("presenter", m) };
+  if (new URLSearchParams(location.search).has("debug")) (window as any).__bs = { state, sessionId: room.sessionId, presenter: (m: unknown) => room.send("presenter", m), ...scene.debug };
   const FALLBACK_WHY: Record<string, string> = { forced: "offline", budget: "budget", open: "breaker open", "half-open": "retrying", off: "not set up", closed: "waiting" };
   const BREAKER_LABEL: Record<string, string> = { closed: "online", open: "breaker OPEN (10 s)", "half-open": "trying again", budget: "out of BUDGET", forced: "forced OFFLINE" };
   // SOLO-1: the bot target last asked for, until the state catches up, so fast "]" "]" presses add up.
@@ -114,11 +118,19 @@ async function main() {
     $("phase").className = "badge" + (state.locked ? " warn" : "");
     const inRound = state.phase === "playing" || state.phase === "ended";
     $("stats").style.display = inRound ? "block" : "none";
+    $("howto").style.display = state.phase === "lobby" ? "block" : "none";
     if (inRound) {
       $("round").textContent = String(state.round);
       $("timer").textContent = String(state.timeLeft ?? 0);
       const kept = state.tokensTotal ? Math.round(((state.tokensTotal - state.tokensStolen) / state.tokensTotal) * 100) : 100;
       $("kept").textContent = `${kept}%`;
+      // Heist meter (G-19): bugs win once they steal more than 100 - GUARDIAN_WIN_KEEP_PCT.
+      const need = 100 - GUARDIAN_WIN_KEEP_PCT, stolen = 100 - kept;
+      ($("heist").querySelector("i") as HTMLElement).style.width = `${Math.min(100, stolen)}%`;
+      ($("heist").querySelector(".line") as HTMLElement).style.left = `${need}%`;
+      $("stolenPct").textContent = `${stolen}%`;
+      $("needPct").textContent = stolen > need ? "BUGS AHEAD!" : `${need}%`;
+      $("heist").classList.toggle("win", stolen > need);
       // Badge = the brain that actually played the last move; amber when Decision fell back (PJ-3),
       // with the reason, so the audience knows the AI didn't just get dumb.
       const chosen = String(state.brain).toUpperCase(), src = String(state.brainSource || state.brain || "").toUpperCase();
@@ -165,8 +177,22 @@ async function main() {
   }
   room.onStateChange(hud);
 
+  // ---------- sound cues from round state ----------
+  let lastPhase = "", lastTick = -1;
+  room.onStateChange(() => {
+    const phase = String(state.phase ?? "lobby"), t = state.timeLeft ?? 0;
+    if (phase === "playing" && lastPhase && lastPhase !== "playing") audio.play("start");
+    if (phase === "playing" && t <= 10 && t > 0 && t !== lastTick) audio.play("tick");
+    lastTick = t; lastPhase = phase;
+    // The pulse speeds up as time runs out or as the bugs close in on the win line (G-19).
+    const stolen = state.tokensTotal ? state.tokensStolen / state.tokensTotal : 0;
+    const heat = Math.max(Math.min(1, (20 - t) / 20), Math.min(1, stolen / ((100 - GUARDIAN_WIN_KEEP_PCT) / 100)));
+    audio.music(phase === "playing", phase === "playing" ? heat : 0);
+  });
+
   // ---------- results card (G-20) ----------
   const showResult = (r: RoundResult) => {
+    audio.play(r.guardianWon ? "lose" : "win"); // the crowd plays the bugs: their win gets the fanfare
     const body = $("resultBody");
     body.replaceChildren();
     const h = document.createElement("h2");
@@ -201,6 +227,7 @@ async function main() {
   if (role === "presenter") {
     let resetArmedAt = 0;
     $("presenter").style.display = "block";
+    $("pSound").textContent = audio.muted ? "off" : "on";
     window.addEventListener("keydown", (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; // held keys and browser shortcuts aren't commands
       const k = e.key.toLowerCase();
@@ -222,6 +249,7 @@ async function main() {
         botWant = Math.min(BOT_TARGET_MAX, Math.max(0, (botWant ?? room.state.botTarget ?? 0) + (k === "]" ? 5 : -5)));
         room.send("presenter", { cmd: "botTarget", n: botWant });
       }
+      if (k === "m") $("pSound").textContent = audio.toggleMute() ? "off" : "on";
       if (k === "p") $("presenter").style.display = $("presenter").style.display === "none" ? "block" : "none";
       if (k === "q") { showJoin = !showJoin; $("join").style.display = showJoin ? "block" : "none"; }
     });

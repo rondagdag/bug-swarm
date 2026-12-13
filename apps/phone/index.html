@@ -32,7 +32,10 @@
       #dash { flex: 2; font-size: 30px; font-weight: 800; background: #1f2937; border-color: var(--accent); position: relative; overflow: hidden; }
       #dash .cool { position: absolute; left: 0; bottom: 0; height: 100%; width: 0; background: rgba(86,180,233,0.25); }
       #dash.cooling { opacity: 0.55; }
-      #ping, #reroll { flex: 1; font-size: 18px; }
+      #ping, #reroll, #rally { flex: 1; font-size: 18px; }
+      #rally { font-weight: 800; border-color: #e69f00; display: none; }
+      #rally.on { background: #e69f00; color: #111; }
+      #rally:disabled { opacity: 0.5; }
       /* Danger sense, goal and close calls (SOLO-5..7). Words, not just colour. */
       #info { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; font-size: 16px; }
       #danger { font-weight: 700; color: var(--quiet); white-space: nowrap; }
@@ -40,7 +43,27 @@
       #goal { color: var(--quiet); white-space: nowrap; }
       #goal b { color: #f0e442; letter-spacing: 2px; }
       #flash { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); font-size: 34px; font-weight: 900; color: #111;
-        background: #f0e442; padding: 10px 18px; border-radius: 14px; display: none; pointer-events: none; }
+        background: #f0e442; padding: 10px 18px; border-radius: 14px; display: none; pointer-events: none;
+        z-index: 10; white-space: nowrap; box-shadow: 0 6px 30px rgba(0,0,0,0.6); }
+      #flash.zap { background: #D55E00; color: #fff; }
+      #flash.win { background: #2bffb0; }
+      /* Carrying (game feel): the whole controller turns gold, with words, so a glance is enough. */
+      #sPlay { transition: background 0.2s; }
+      #sPlay.carry { background: radial-gradient(circle at 50% 30%, #4a4210, #1d1a08 70%); box-shadow: inset 0 0 0 4px #f0e442; }
+      #sPlay.carry #status { color: #f0e442; font-weight: 800; font-size: 18px; }
+      #sPlay.carry #dash { border-color: #f0e442; }
+      #sPlay.zapped { background: #2a1208; }
+      #grab { height: 10px; border-radius: 5px; background: #2f3340; margin-top: 8px; overflow: hidden; display: none; }
+      #grab i { display: block; height: 100%; width: 0; background: #f0e442; transition: width 0.2s linear; }
+      #sPlay.grabbing #grab { display: block; }
+      /* Lobby how-to: the story in one line and three steps. Hidden once a round starts. */
+      #howto { display: none; margin-top: 10px; background: var(--panel); border-radius: 14px; padding: 10px 12px; font-size: 14px; line-height: 1.35; }
+      #howto.on { display: block; }
+      #howto p { margin: 0 0 6px; }
+      #howto ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+      #howto li { display: flex; gap: 8px; align-items: center; }
+      #howto .n { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-weight: 900; color: #111; font-size: 13px; }
+      #howto .goal { color: #f0e442; font-weight: 700; margin-top: 6px; }
       #banner { display: none; padding: 8px 12px; border-radius: 10px; background: var(--warn); color: #111; font-weight: 700; margin-top: 10px; text-align: center; }
     </style>
   </head>
@@ -65,6 +88,16 @@
         <div id="score" aria-label="Your score">0</div>
       </div>
       <div id="info"><div id="danger"></div><div id="goal"></div></div>
+      <div id="grab" aria-hidden="true"><i></i></div>
+      <div id="howto">
+        <p>🐞 You're a bug breaking into a data center. 🤖 The Guardian AI defends it.</p>
+        <ol>
+          <li><span class="n" style="background:#56b4e9">1</span><span><b>Grab:</b> stand still at a server rack for 1 s</span></li>
+          <li><span class="n" style="background:#2bffb0">2</span><span><b>Steal:</b> carry the token to the green exit</span></li>
+          <li><span class="n" style="background:#d55e00;color:#fff">3</span><span><b>Dodge:</b> stay out of the Guardian's red circle</span></li>
+        </ol>
+        <div class="goal">Team goal: steal over 40% before time runs out. Find yourself with 📍.</div>
+      </div>
       <div id="banner"></div>
       <div id="flash" role="status" aria-live="assertive"></div>
       <div id="pad">
@@ -73,6 +106,7 @@
           <button id="dash">BYTE<div class="cool"></div></button>
           <button id="ping">📍 Find me</button>
           <button id="reroll">🎲 New name</button>
+          <button id="rally" aria-label="Rally: nearby bots follow you">📣 RALLY</button>
         </div>
       </div>
     </section>
