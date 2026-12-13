@@ -1,15 +1,12 @@
 # Coach container (Phase 6 task 5). Build from apps/coach: docker build -t bugswarm-coach .
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
-WORKDIR /src
-COPY src/Coach.csproj src/
-RUN dotnet restore src/Coach.csproj
-COPY src/ src/
-RUN dotnet publish src/Coach.csproj -c Release -o /out --no-restore
-
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM python:3.12-slim
+COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /usr/local/bin/uv
 WORKDIR /app
-COPY --from=build /out .
-ENV COACH_PORT=8080 DOTNET_CLI_TELEMETRY_OPTOUT=1
-EXPOSE 8080
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy COACH_PORT=8080
+COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --frozen --no-dev
+COPY coach/ coach/
+RUN useradd --uid 1000 app
 USER app
-ENTRYPOINT ["dotnet", "BugSwarm.Coach.dll"]
+EXPOSE 8080
+CMD ["/app/.venv/bin/python", "-m", "coach"]

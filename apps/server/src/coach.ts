@@ -1,5 +1,5 @@
 /**
- * Coach client (SPEC §6, CO-1..CO-5). The Coach itself is the .NET Agent Framework service in apps/coach.
+ * Coach client (SPEC §6, CO-1..CO-5). The Coach itself is the Python Agent Framework service in apps/coach.
  * Everything here is best-effort: the game never waits on the Coach, and any failure turns into a
  * local summary (`source: "offline"`).
  */

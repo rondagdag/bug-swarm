@@ -182,7 +182,7 @@ Added after a playtest: with 1–2 players every Rules threshold except hunt is 
 ## Phase 6 — Coach + polish (CO-1..CO-7, REPLAY-1, NFR-7, NFR-9)
 
 **Tasks**
-1. ✅ `apps/coach`: .NET 10 minimal API, `/coach` + `/health`, Agent Framework agent with tools and a guardrail tool (CO-6, CO-8); scripted model for tests and backup (CO-10). Live run on the chosen Foundry model (OQ-6) still to do.
+1. ✅ `apps/coach`: Python (FastAPI) service, `/coach` + `/health`, Agent Framework agent with tools and a guardrail tool (CO-6, CO-8); scripted model for tests and backup (CO-10). Live run on the chosen Foundry model (OQ-6) still to do.
 2. ✅ Server: post on round end, offline summary fallback, option-set versioning, approve/reject flow (CO-5, CO-9).
 3. ✅ Projector: coach card with the word diff and tool trace. Replay view (REPLAY-1, stretch) not started.
 4. Polish: CC0 sounds, `ASSETS.md`, colorblind check, big HUD type, QR legibility from 15 m.
@@ -211,7 +211,7 @@ bug-swarm/
 ├─ apps/server/         main.ts, rooms/ (ArenaRoom, state), sim/ (pure core), brains/ (random, rules, decision, breaker, view), coach.ts, metrics.ts, log.ts
 ├─ apps/projector/      Babylon scene, HUD overlay, presenter panel, replay view
 ├─ apps/phone/          controller
-├─ apps/coach/          .NET Agent Framework service
+├─ apps/coach/          Python Agent Framework service
 ├─ tools/bench/         headless benchmark + balance sweep
 ├─ tools/bots/          networked bots (load + rehearsal)
 ├─ tools/latency-test/  Phase 0 spike + scenarios.ts

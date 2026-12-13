@@ -2,12 +2,12 @@
 
 The Coach is "System 2" (SPEC §6). Between rounds it reviews what the Guardian did and suggests **one wording change** for Microsoft Decision. The presenter approves it with `A` or rejects it with `X`.
 
-It is a .NET 10 minimal API built on **Microsoft Agent Framework** (`Microsoft.Agents.AI`). Agent Framework is the agent harness: it runs the model, the tool loop, the middleware and the typed output.
+It is a small Python web service (FastAPI) built on **Microsoft Agent Framework** for Python (`agent-framework-core` + `agent-framework-openai`). Agent Framework is the agent harness: it runs the model, the tool loop, the middleware and the typed output.
 
 ```mermaid
 flowchart LR
   S[Game server<br/>round ends] -- POST /coach, 8 s timeout --> A
-  subgraph A[Coach: ChatClientAgent]
+  subgraph A[Coach: Agent Framework Agent]
     M[Chat model<br/>Foundry / Azure OpenAI deployment<br/>or scripted stand-in]
     T1[get_round_summary]
     T2[get_worst_moments]
@@ -25,22 +25,33 @@ flowchart LR
 
 | Agent Framework piece | Where | Why it's there |
 |---|---|---|
-| `ChatClientAgent` with instructions | `src/CoachAgent.cs` | One agent, built per review, bound to that round's data |
-| Function tools (`AIFunctionFactory`) | `src/CoachTools.cs` | The model pulls only the data it needs: summary, worst moments, history, current wording |
-| Guardrail tool | `ProposeWordingChange` | The only way to propose. Wording only, known actions only, one per round, 300 chars max (CO-6) |
-| Function-invocation middleware (`AsBuilder().Use(...)`) | `src/CoachAgent.cs` | Logs every tool call to the console and builds the trace the projector shows |
-| Structured output (`RunAsync<CoachReply>`) | `src/CoachAgent.cs` | The final answer is typed JSON, not free text to parse |
-| Tool-loop cap (`MaximumIterationsPerRequest`) | `COACH_MAX_ITERATIONS` | Caps cost and latency |
-| Any `IChatClient` | `src/ScriptedChatClient.cs` | A scripted stand-in model, so the whole harness runs with no Azure and no cost |
+| `Agent` with instructions | `coach/agent.py` | One agent, built per review, bound to that round's data |
+| Function tools (`@tool` on methods) | `coach/tools.py` | The model pulls only the data it needs: summary, worst moments, history, current wording |
+| Guardrail tool | `propose_wording_change` | The only way to propose. Wording only, known actions only, one per round, 300 chars max (CO-6) |
+| Function middleware (`@function_middleware`) | `coach/agent.py` | Logs every tool call to the console and builds the trace the projector shows |
+| Structured output (`response_format=CoachReply`, Pydantic) | `coach/agent.py` | The final answer is typed JSON, not free text to parse |
+| Tool-loop cap (`max_iterations`) | `COACH_MAX_ITERATIONS` | Caps cost and latency |
+| Custom chat client (`BaseChatClient` + `FunctionInvocationLayer`) | `coach/scripted.py` | A scripted stand-in model, so the whole harness runs with no Azure and no cost |
 
 ## Run it
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) (`brew install --cask dotnet-sdk` on a Mac).
+You need Python 3.11+ (3.12 recommended). The easy way is [uv](https://docs.astral.sh/uv/), which also fetches Python for you:
 
 ```bash
-cd apps/coach/src
-dotnet run                                   # scripted model: no Azure, no cost, on :5080
+brew install uv                  # once
+cd apps/coach
+uv sync                          # creates .venv with the pinned packages (uv.lock)
+uv run python -m coach           # scripted model: no Azure, no cost, on :5080
 curl localhost:5080/health
+```
+
+Without uv:
+
+```bash
+cd apps/coach
+python3 -m venv .venv && source .venv/bin/activate
+pip install agent-framework-core==1.27.0 agent-framework-openai==1.18.2 azure-identity fastapi uvicorn
+python -m coach
 ```
 
 Then start the game with `COACH_URL=http://localhost:5080` in the repo's `.env`, play a round, and the card appears next to the results.
@@ -53,13 +64,11 @@ Then start the game with `COACH_URL=http://localhost:5080` in the repo's `.env`,
 
 ```bash
 az login
-cd apps/coach/src
-COACH_AZURE_ENDPOINT=https://<resource>.services.ai.azure.com \
-COACH_DEPLOYMENT=gpt-4.1-mini \
-dotnet run
+cd apps/coach
+COACH_DEPLOYMENT=gpt-4.1-mini uv run python -m coach
 ```
 
-`COACH_AZURE_ENDPOINT` falls back to `AZURE_ENDPOINT` (the Decision resource), and the Coach uses the OpenAI v1 route (`/openai/v1`). With no key it signs in with `DefaultAzureCredential` (az login on a laptop, managed identity in Azure).
+`COACH_AZURE_ENDPOINT` falls back to `AZURE_ENDPOINT` (the Decision resource, already in `.env`). With no key it signs in with `DefaultAzureCredential` (az login on a laptop, managed identity in Azure).
 
 ## Settings
 
@@ -92,7 +101,7 @@ The game never waits on the Coach. If the Coach is down, slow (> 8 s), over its 
 
 ```bash
 cd apps/coach
-dotnet test            # agent loop (scripted model), guardrail, call cap, settings
+uv run pytest          # agent loop (scripted model), guardrail, call cap, settings, HTTP contract
 ```
 
 The browser run in `tools/e2e/coach.py` checks the card, the tool trace, approve, and that the next Decision round uses the new option set.

@@ -1,4 +1,0 @@
-<Solution>
-  <Project Path="src/Coach.csproj" />
-  <Project Path="tests/Coach.Tests.csproj" />
-</Solution>

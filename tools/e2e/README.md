@@ -19,4 +19,4 @@ Two checks are timing-sensitive and can report `BUG` on a slow machine without a
 
 ## Coach run (`coach.py`)
 
-Plays a short Decision round, waits for the Coach card, checks the tool trace and the proposal diff, presses `A`, and checks the next Decision round uses `v2-coached`. Start the Coach first (`cd apps/coach/src && dotnet run`, scripted model) and add `COACH_URL=http://localhost:5080 BOT_TARGET=60 ROUND_SECONDS=20` to the server line above. With the Coach stopped, `COACH_DOWN=1 python tools/e2e/coach.py` checks the offline summary instead. `W`/`H` set the viewport (default 1920x1080).
+Plays a short Decision round, waits for the Coach card, checks the tool trace and the proposal diff, presses `A`, and checks the next Decision round uses `v2-coached`. Start the Coach first (`cd apps/coach && uv run python -m coach`, scripted model) and add `COACH_URL=http://localhost:5080 BOT_TARGET=60 ROUND_SECONDS=20` to the server line above. With the Coach stopped, `COACH_DOWN=1 python tools/e2e/coach.py` checks the offline summary instead. `W`/`H` set the viewport (default 1920x1080).

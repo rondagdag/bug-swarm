@@ -17,7 +17,7 @@ It's a demo of one pattern: a **fast decision model** for repeated, fixed-option
 | `apps/server` | Node + TypeScript + Colyseus game server, pure sim core in `src/sim` |
 | `apps/projector` | Babylon.js big-screen view, served at `/screen/` |
 | `apps/phone` | Phone controller, served at `/` |
-| `apps/coach` | .NET 10 Microsoft Agent Framework Coach: reviews each round with tools, proposes one wording change ([guide](apps/coach/README.md)) |
+| `apps/coach` | Python Microsoft Agent Framework Coach: reviews each round with tools, proposes one wording change ([guide](apps/coach/README.md)) |
 | `tools/latency-test` | Phase 0 spike: Decision latency + quality check |
 | `tools/bench` | Headless runner, balance sweep and benchmark (`npm run bench`, `npm run sweep`) |
 | `tools/fake-decision` | Local stand-in for the Decision endpoint, for tests without Azure |
@@ -37,7 +37,7 @@ Phones, spectators, tests and cloud deploy: [`docs/DEPLOY.md`](docs/DEPLOY.md).
 ### The Coach (optional)
 
 ```bash
-cd apps/coach/src && dotnet run          # .NET 10; scripted model by default, no Azure needed
+cd apps/coach && uv sync && uv run python -m coach   # Python 3.12; scripted model by default, no Azure needed
 # in .env: COACH_URL=http://localhost:5080
 ```
 

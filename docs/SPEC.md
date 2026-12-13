@@ -46,7 +46,7 @@ A browser-based, real-time 3D multiplayer game for live talks. Every audience me
 | Sim step | Fixed physics step, 50 ms (20 Hz) |
 | GuardianView | The compact JSON summary of the world that brains see |
 | Lockstep mode | Benchmark mode where the sim pauses until the brain answers |
-| Coach | The .NET Agent Framework service that reviews rounds |
+| Coach | The Python Agent Framework service that reviews rounds |
 
 ---
 
@@ -60,7 +60,7 @@ flowchart LR
   J -- presenter commands --> S
   S -- per brain tick, non-blocking --> D[Microsoft Decision<br/>Foundry /systemone]
   S -. fallback .-> R[Rules brain<br/>in-process]
-  S -. after each round .-> C[Guardian Coach<br/>.NET Agent Framework]
+  S -. after each round .-> C[Guardian Coach<br/>Python Agent Framework]
 ```
 
 | Component | Path | Tech |
@@ -70,7 +70,7 @@ flowchart LR
 | Game server | `apps/server` | Node 22, TypeScript, Colyseus 0.18.x, @colyseus/schema 5.x (versions pinned) |
 | Projector | `apps/projector` | Vite, Babylon.js 9, HTML overlay HUD |
 | Phone controller | `apps/phone` | Vite, plain TypeScript + HTML/CSS |
-| Coach | `apps/coach` | .NET 10 minimal API + Microsoft Agent Framework (`Microsoft.Agents.AI`) |
+| Coach | `apps/coach` | Python 3.12 + FastAPI + Microsoft Agent Framework (`agent-framework-core`, `agent-framework-openai`) |
 | Bench | `tools/bench` | Headless runner over the sim core (no network) |
 | Bots | `tools/bots` | Networked bot clients (load tests and rehearsal) |
 | Latency/quality spike | `tools/latency-test` | Node, fetch |
@@ -284,9 +284,9 @@ interface BrainResult {
   ```
 - **CO-4** The server broadcasts `coach` with the text. On timeout or error it broadcasts a local summary (`source: "offline"`).
 - **CO-5** If there's a proposal, the projector shows the before/after diff. The presenter approves it (`A`) or rejects it (`X`). Approving creates a new option set (e.g. `v2-coached`) used by Decision from the next round on. Approved changes are logged.
-- **CO-6** The Coach uses Microsoft Agent Framework (.NET) with a Foundry chat model (OQ-6). Its proposals may only change wording of instructions or criteria, never game rules.
+- **CO-6** The Coach uses Microsoft Agent Framework (Python) with a Foundry chat model (OQ-6). Its proposals may only change wording of instructions or criteria, never game rules.
 - **CO-7** `GET /health` returns 200.
-- **CO-8** Agent Framework is the harness, not a thin chat call: a `ChatClientAgent` with read tools (`get_round_summary`, `get_worst_moments`, `get_session_history`, `get_option_set`) and one write tool, `propose_wording_change`, which enforces CO-6 (known actions, wording only, one per round, ≤ 300 chars). Function middleware logs each tool call; the final answer is structured output. The response adds `trace: [{ tool, note }]`, `model` and `ms`; the projector shows the trace as chips.
+- **CO-8** Agent Framework is the harness, not a thin chat call: an Agent Framework `Agent` with read tools (`get_round_summary`, `get_worst_moments`, `get_session_history`, `get_option_set`) and one write tool, `propose_wording_change`, which enforces CO-6 (known actions, wording only, one per round, ≤ 300 chars). Function middleware logs each tool call; the final answer is structured output. The response adds `trace: [{ tool, note }]`, `model` and `ms`; the projector shows the trace as chips.
 - **CO-9** At round end the server first broadcasts `coach` with `source: "thinking"`, then the review or the offline summary. A late answer for an older round is dropped. Only the projector and spectators get coach messages.
 - **CO-10** A scripted stand-in model (`COACH_MODE=scripted`, the default without a deployment) runs the same harness with no Azure and no cost: for tests, CI and as a stage backup. The Coach caps tool round-trips per review (`COACH_MAX_ITERATIONS`) and reviews per process (`COACH_CALL_CAP`, then 429 → offline summary). Optional shared secret `COACH_KEY` (`x-coach-key`).
 
@@ -467,7 +467,7 @@ Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_S
 
 ## 17. Changelog
 
-**v0.5** (Coach, Phase 6 started early for the Dec 14 demo): Coach on .NET 10 + Agent Framework with tools, a guardrail tool, middleware trace and structured output (CO-8); thinking/offline flow (CO-9); scripted model, caps and shared secret (CO-10); approve/reject and versioned option sets wired end to end (CO-5). Decision's client takes the room's option set per call; brains, sim and bench are unchanged (bench still uses v1).
+**v0.5** (Coach, Phase 6 started early for the Dec 14 demo): Coach moves from the planned .NET service to Python + Agent Framework (Ron, Dec 13) with tools, a guardrail tool, middleware trace and structured output (CO-8); thinking/offline flow (CO-9); scripted model, caps and shared secret (CO-10); approve/reject and versioned option sets wired end to end (CO-5). Decision's client takes the room's option set per call; brains, sim and bench are unchanged (bench still uses v1).
 
 **v0.4** (small-crowd play, Phase 4.5): bot teammates fill rooms to 20 (SOLO-1..4); danger sense, close calls, a star goal and a spotlight for the humans (SOLO-5..8). No change to the sim rules, the brains, the balance or the headless benchmark.
 

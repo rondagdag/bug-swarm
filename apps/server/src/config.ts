@@ -28,7 +28,7 @@ export const config = {
   botTarget: Math.min(BOT_TARGET_MAX, Math.max(0, num(process.env.BOT_TARGET, BOT_TARGET_DEFAULT))),
   dailyCallCap: num(process.env.DAILY_CALL_CAP, 20000),
   // ---------- Coach (SPEC §6) ----------
-  /** Base URL of the .NET Coach (apps/coach). Empty = no Coach; round ends show the offline summary. */
+  /** Base URL of the Python Coach (apps/coach). Empty = no Coach; round ends show the offline summary. */
   coachUrl: (process.env.COACH_URL ?? "").trim().replace(/\/+$/, ""),
   /** Optional shared secret, sent as x-coach-key. Must match the Coach's COACH_KEY. */
   coachKey: process.env.COACH_KEY ?? "",

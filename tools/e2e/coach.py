@@ -1,7 +1,7 @@
 """Coach e2e (SPEC §6, CO-1..CO-5): round end -> Coach card -> approve -> next Decision round uses the new option set.
 
 Needs the Coach (scripted mode is enough), the fake Decision, and a server pointed at both, e.g.
-  (cd apps/coach/src && dotnet run) &     # :5080, scripted model
+  (cd apps/coach && uv run python -m coach) &     # :5080, scripted model
   npx tsx tools/fake-decision/server.ts &
   NODE_ENV=production PORT=2580 ADMIN_KEY=demo-key-123 JOIN_SECRET=demo-secret ROUND_SECONDS=20 BOT_TARGET=60 \
     AZURE_ENDPOINT=http://localhost:7071 DEPLOYMENT_NAME=fake AZURE_API_KEY=x COACH_URL=http://localhost:5080 \
