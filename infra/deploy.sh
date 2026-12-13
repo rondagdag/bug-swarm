@@ -2,7 +2,10 @@
 # Deploy Bug Swarm to Azure Container Apps (DEP-1, DEP-5, issue #12).
 #
 # One container: the game server also serves the projector (/screen/) and phone (/) apps.
-# Colyseus keeps rooms in memory, so the app runs as exactly ONE replica (min = max = 1).
+# Colyseus keeps rooms in memory, so the app never runs more than ONE replica (max = 1).
+# It scales to ZERO on its own ~5 min after the last HTTP request, so it costs ~nothing between talks.
+# An open projector sends a request every 45 s, which keeps the replica up during a talk.
+# Pin it on for a talk with `infra/scale.sh on` (no cold start, no surprises), back to auto with `infra/scale.sh auto`.
 #
 # Usage (from the repo root, after `az login`):
 #   infra/deploy.sh                # first deploy or redeploy
@@ -47,15 +50,16 @@ if [[ $exists == 0 || $ROTATE == 1 ]]; then
   echo "New presenter key generated (shown once at the end)."
 fi
 
-# 3. Settings. One replica, never scaled to zero, so a room survives between rounds.
+# 3. Settings. 0..1 replicas on an HTTP rule: scale to zero when idle, never split a room.
 #    PHONE_URL empty = same origin. TRUST_PROXY=1 = one proxy hop (the Container Apps ingress).
 ENV_VARS=(ADMIN_KEY=secretref:admin-key JOIN_SECRET=secretref:join-secret
   PHONE_URL= TRUST_PROXY=1 LOG_DIR=logs)
 [[ -n "${AZURE_ENDPOINT:-}" ]] && ENV_VARS+=(AZURE_ENDPOINT="$AZURE_ENDPOINT")
 [[ -n "${DEPLOYMENT_NAME:-}" ]] && ENV_VARS+=(DEPLOYMENT_NAME="$DEPLOYMENT_NAME")
-echo "==> Applying settings (1 replica, 1 vCPU / 2 GiB)"
+echo "==> Applying settings (0-1 replicas, scale to zero when idle, 1 vCPU / 2 GiB)"
 az containerapp update -n "$APP" -g "$RG" -o none \
-  --min-replicas 1 --max-replicas 1 --cpu 1.0 --memory 2.0Gi \
+  --min-replicas 0 --max-replicas 1 --cpu 1.0 --memory 2.0Gi \
+  --scale-rule-name http-wake --scale-rule-type http --scale-rule-http-concurrency 100 \
   --set-env-vars "${ENV_VARS[@]}"
 
 # 4. Decision with managed identity (no API key in the cloud, DEP-1 / AI-7).
@@ -70,7 +74,8 @@ fi
 
 FQDN="$(az containerapp show -n "$APP" -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)"
 echo "==> Health check"
-for i in 1 2 3 4 5 6; do curl -fsS "https://$FQDN/health" && break; sleep 10; done
+# The first request after a scale-to-zero wakes the app; that can take ~10-30 s.
+for i in 1 2 3 4 5 6 7 8 9; do curl -fsS -m 30 "https://$FQDN/health" && break; sleep 10; done
 echo
 echo "Phones:    https://$FQDN/"
 if [[ -n "${ADMIN_KEY:-}" ]]; then

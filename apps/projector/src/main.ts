@@ -25,6 +25,11 @@ const serverUrl: string =
   import.meta.env.VITE_SERVER_URL ||
   (import.meta.env.DEV ? `${location.protocol}//${location.hostname}:2567` : location.origin);
 
+// Keep-alive for scale-to-zero hosting (DEP-1): Azure Container Apps scales on HTTP requests, and an open
+// WebSocket alone may not count, so the replica could be removed mid-talk ~5 min after the last request.
+// While a projector is open, a tiny request every 45 s keeps the one replica up (also under background-tab throttling).
+setInterval(() => { fetch(`${serverUrl}/health`, { cache: "no-store" }).catch(() => {}); }, 45_000);
+
 /** `html` is trusted static markup; `detail` (e.g. a server error) is shown as plain text. */
 function notice(html: string | null, detail = "") {
   $("notice").style.display = html ? "flex" : "none";

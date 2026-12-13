@@ -43,6 +43,8 @@ For each in-app browser check: page fills the screen, no address bar jumping whi
 - [ ] Rotate the phone during play.
 - [ ] Leave one phone idle on the play screen for **5+ minutes**, then move: still connected? (Catches proxy idle cut-offs.)
 - [ ] Reload the page mid-round: same identity.
+- [ ] **Scale to zero (auto mode only, not pinned):** keep the projector open with phones joined and no new joins for **10 minutes**. The room must survive (the projector's 45 s ping keeps it up).
+- [ ] Close the projector, wait 10 minutes, then open the phone URL: note the cold-start time and whether it showed an error first.
 - [ ] Type the 4-letter room code instead of scanning (when open join is on).
 
 ## 4. Record and close the issue

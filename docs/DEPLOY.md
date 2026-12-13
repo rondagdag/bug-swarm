@@ -32,7 +32,7 @@ One container runs everything: the Colyseus game server also serves the phone ap
  projector laptop ──HTTPS + WSS──►  Container Apps ingress (TLS, 1 proxy hop)
                                           │
                                           ▼
-                              bug-swarm container (1 replica)
+                              bug-swarm container (0-1 replica)
                               Node + Colyseus :8080
                                           │  managed identity (no key)
                                           ▼
@@ -43,7 +43,7 @@ One container runs everything: the Colyseus game server also serves the phone ap
 
 | Setting | Value | Why |
 |---|---|---|
-| Replicas | min 1, max 1 | Colyseus rooms live in memory. A second replica would split the room; zero would drop it mid-talk. |
+| Replicas | min 0, max 1, HTTP scale rule | Scales to zero when idle, so it costs ~nothing between talks. Max 1 because Colyseus rooms live in memory: a second replica would split the room. See [Scale to zero](#scale-to-zero). |
 | CPU / memory | 1 vCPU / 2 GiB | Headroom for 400 phones (NFR-1). Re-check in the Phase 5 load test. |
 | `TRUST_PROXY` | `1` | The ingress is one proxy hop, so join throttling sees real phone IPs. |
 | `PHONE_URL` | empty | Phones and server share one origin. |
@@ -87,27 +87,45 @@ BASE=https://<fqdn> ADMIN_KEY=<key> python tools/e2e/explore.py                 
 
 Then do the real-phone test: [REAL_PHONE_TEST.md](REAL_PHONE_TEST.md).
 
+### Scale to zero
+
+The app scales to zero on its own and wakes on the next visit. How it works ([Microsoft Learn: scaling](https://learn.microsoft.com/azure/container-apps/scale-app)):
+
+- The HTTP scale rule counts **requests**. After the last request, Container Apps waits a 300 s cool-down, then removes the last replica.
+- An open WebSocket is one long request made at join time. The docs don't say it keeps a replica alive, so we don't rely on it.
+- So the **projector sends `GET /health` every 45 s** while it is open. That keeps the replica up during a talk, even in a background tab.
+- The first visit after a scale-to-zero is a **cold start**: roughly 10-30 s while the container starts. A phone may see a slow load or a 503 and need a refresh.
+
+| Situation | What happens |
+|---|---|
+| Nobody visits for 5+ min | Scales to zero. Rooms are gone (they'd be gone anyway). ~$0. |
+| You open the projector | Cold start, then a new room. Stays up while the projector is open. |
+| Projector laptop sleeps or tab closes mid-talk | No more pings. ~5 min later the replica can go, and the room with it. |
+| `infra/scale.sh on` | Pinned to 1 replica. No cold start, no idle risk. Billed while pinned. |
+
+**For a real talk, pin it.** Run `infra/scale.sh on` ~10 minutes before, and `infra/scale.sh auto` right after. Auto mode is for rehearsals and playtests.
+
 ### Every event
 
 ```bash
-infra/scale.sh on             # ~10 min before the talk
+infra/scale.sh on             # ~10 min before the talk: pin 1 replica, warm it up
 infra/deploy.sh --rotate      # new presenter key + join secret (per .env.example advice)
 # ... talk ...
-infra/scale.sh off            # scale to zero afterwards
+infra/scale.sh auto           # back to scale-to-zero
 ```
 
-Redeploy after a code change: `infra/deploy.sh` (keeps the existing secrets).
+Redeploy after a code change: `infra/deploy.sh` (keeps the existing secrets, leaves auto mode on).
 
 ### Cost (East US, consumption plan)
 
 | State | Approx. per month |
 |---|---|
-| On and idle (no room running) | ~$24 |
-| On and busy 24/7 (upper bound) | ~$79 |
-| Off (scaled to zero) | ~$0 for the app |
-| Container registry (Basic) | ~$5 |
+| Auto, scaled to zero most of the time | ~$0 for the app (a few dollars of active time per talk or playtest, mostly inside the free grant) |
+| Pinned on and idle 24/7 (if you forget `auto`) | ~$24 |
+| Pinned on and busy 24/7 (upper bound) | ~$79 |
+| Container registry (Basic), always | ~$5 |
 
-Rates: $0.000024/vCPU-s active, $0.000003/vCPU-s idle, $0.000003/GiB-s memory; free grant 180,000 vCPU-s + 360,000 GiB-s per month ([Azure pricing](https://azure.microsoft.com/pricing/details/container-apps/), rates via [DevZero summary of the Retail Prices API](https://www.devzero.io/blog/azure-container-apps-pricing)). A 1-hour talk is well under $1. Decision calls are billed separately and capped by `EVENT_CALL_CAP` / `DAILY_CALL_CAP`.
+Rates: $0.000024/vCPU-s active, $0.000003/vCPU-s idle, $0.000003/GiB-s memory; free grant 180,000 vCPU-s + 360,000 GiB-s per month ([Azure pricing](https://azure.microsoft.com/pricing/details/container-apps/), rates via [DevZero summary of the Retail Prices API](https://www.devzero.io/blog/azure-container-apps-pricing)). A 1-hour talk at 1 vCPU / 2 GiB is about $0.11. Decision calls are billed separately and capped by `EVENT_CALL_CAP` / `DAILY_CALL_CAP`.
 
 ### Tear down
 
