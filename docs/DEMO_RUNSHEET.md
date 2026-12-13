@@ -20,15 +20,15 @@ Closer: *"Use the right tool for the right problem. Fast model for the reflex. A
 |---|---|---|---|
 | 0:00 | **Hook + join.** QR up, lobby fills, bugs wave. Bots fill the gaps. 🟡 #65 | `Q` QR · `J` typed code · `H` holiday skin 🟡 | "Grab your phone. You're a bug. Steal tokens from the racks. Thumb stick to move, hold still on a rack to grab, carry it out. Red ring means zap." |
 | 1:00 | **Live Decision round.** Thought bubble shows top 3 moves + odds. 🟡 #66 | `3` | "A decision model picks one of 5 moves, twice a second. Watch it think." |
-| ~2:40 | **Highlight reel**, then results + Coach card. Card pulses orange: *"Your call, presenter"*, 30 s countdown. 🟡 #66 #69 | `Enter` skips the reel only. **Press `A` within 30 s.** Don't close the cards. | "Closest call of the round. The Coach has a suggestion. Yes, let's try it. I'll explain after the slides." |
+| ~2:40 | **Highlight reel**, then results + Coach card pulsing orange: *"Your call, presenter"*. It waits for you. 🟡 #66 #69 | `Enter` skips the reel only. **Don't close the cards. Don't start a round.** | "Closest call of the round. The Coach has a suggestion. Let's hold that thought." |
 | 4:00 | **Slides** (fast brain + slow brain, how it was built, game feel, cost). | Switch window to the deck. Leave the projector tab open. | "System 1 plays. System 2 coaches." |
-| 11:00 | **Coach reviews their round.** Back to the projector: green *"Approved ✓ New wording is live: v2-coached"*, tools it called, word diff. 🟡 #69 | none: walk through the card | "This is the slow brain. Agent Framework runs the tool loop. It proposes. I decide." |
+| 11:00 | **Coach reviews their round.** Back to the projector: tip, tools it called, word diff. Press `A` → green *"Approved ✓ New wording is live: v2-coached"*. 🟡 #69 | `A` approve (`X` reject) | "This is the slow brain. Agent Framework runs the tool loop. It proposes. I decide." |
 | ~12:00 | **Rematch** on `v2-coached`. | `Esc` close cards · `3` | "Same model. Better options. Designing the options *is* the prompt engineering." |
 | 14:00 | **Takeaways.** Back to the deck. | `S` if the round is still going | "Fast model for the reflex. Agent for the review. Rules for when the Wi-Fi dies." |
 
 **Live dies?** Play the 60-second dry-run clip in the deck and keep talking. Don't debug on stage.
 
-**Coach card timing:** it shows within ~8 s of round end. A proposal waits **30 s** for `A`/`X`; no answer (or a new round) keeps the old wording. So approve right after the round, then go to slides. Close nothing until the rematch. (Asked the Coach thread for a no-countdown setting; if it lands, the `A` press moves back to 11:00.)
+**Coach card timing:** it shows within ~8 s of round end. With `COACH_DECIDE_SECONDS=0` (the cloud default from `infra/deploy.sh`) the proposal waits for `A`/`X` with no countdown, even across a projector reload. **Starting a round keeps the old wording**, so press nothing between the round and 11:00. Running locally? Add `COACH_DECIDE_SECONDS=0` to `.env`, or you only get 30 s.
 
 **Whoever wins:** live rounds are the illustration, the benchmark is the evidence. If Decision loses, that's the Coach beat. Don't argue with the score.
 
@@ -60,7 +60,7 @@ Numbers: Dec 13 bench, 1,000 rounds per cell, bots only (`phase5/summary-preview
 | `L` | Lock / unlock the room | ✅ |
 | `P` | Hide / show presenter panel | ✅ |
 | `M` | Mute / unmute | ✅ |
-| `A` / `X` | Approve / reject Coach proposal, **within 30 s** while the card pulses orange. Approved = option set `v2-coached` from the next `3` | 🟡 PR #69 |
+| `A` / `X` | Approve / reject Coach proposal while the card pulses orange (no time limit with `COACH_DECIDE_SECONDS=0`; default 30 s). Approved = option set `v2-coached` from the next `3` | 🟡 PR #69 |
 | `H` | Holiday skin "Gremlins of Christmas" (also `?theme=holiday`) | 🟡 looks thread |
 | Mouse drag in lobby | Camera slowly orbits; drag to spin. Snaps back when a round starts | 🟡 looks thread |
 | `C` | Reset camera to the game view | 🟡 looks thread |
