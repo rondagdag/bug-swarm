@@ -9,7 +9,7 @@
  * Decision needs AZURE_ENDPOINT + DEPLOYMENT_NAME (or --fake). The cost plan (BENCH-7) is checked against
  * BENCH_CALL_CAP before the first call. Numbers are only publishable from a commit tagged `bench-*`.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACTIONS, type Action } from "@bugswarm/shared";
@@ -153,8 +153,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.log(`${brain.padEnd(7)} ${mix.padEnd(8)} N=${String(n).padEnd(4)} ${rounds} rounds in ${((performance.now() - t) / 1000).toFixed(1)} s`);
     }
 
+  mkdirSync(outDir, { recursive: true });
+  const csvName = `bench-${date}.csv`;
+  // Long Decision runs take hours: keep a partial CSV after every round so a crash or a dead battery loses one round, not the run.
+  const partial = join(outDir, `${csvName}.partial`);
+  const savePartial = () => writeFileSync(partial, csv(rows));
   let closeFake = () => {};
   if (brains.includes("decision")) {
+    savePartial();
     // BENCH-4/5: Decision plays the mixed mix only. Lockstep and realtime both default to the "rules" pairing.
     const per = callsPerRound(seconds, tickMs);
     const planned = ns.length * (decisionRounds + realtimeRounds) * per;
@@ -191,6 +197,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           const brain = lockstepDecisionBrain(lockClient, budget, streak);
           const r = await runRoundLockstep({ ...base, n, seed: FIRST_SEED + i, brainTickMs: tickMs }, brain);
           rows.push(fromSummary(r, { brain: "decision", mode: "lockstep", n, ...base, valid: brain.stats.fallbackShare <= LOCKSTEP_MAX_FALLBACK, ...statsRow(brain.stats) }));
+          savePartial();
         }
         console.log(`decision lockstep N=${n}: ${decisionRounds} rounds · ${budget.used.toLocaleString()} calls used so far`);
         const breaker = new Breaker(), gate = { busy: false };
@@ -200,6 +207,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           const r = await runRoundRealtime({ ...base, n, seed: FIRST_SEED + i, brainTickMs: tickMs }, brain, clock);
           const s = brain.stats;
           rows.push(fromSummary(r, { brain: "decision", mode: "realtime", n, ...base, valid: s.calls === 0 ? false : s.failures / s.calls <= REALTIME_MAX_FAILURE, ...statsRow(s) }));
+          savePartial();
         }
         console.log(`decision realtime N=${n}: ${realtimeRounds} rounds · ${budget.used.toLocaleString()} calls used so far`);
       }
@@ -210,12 +218,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     closeFake();
   }
 
-  mkdirSync(outDir, { recursive: true });
-  const csvName = `bench-${date}.csv`;
   const { execSync } = await import("node:child_process");
   let commit = "unknown";
   try { commit = execSync("git rev-parse --short HEAD", { encoding: "utf8" }).trim() + (execSync("git status --porcelain", { encoding: "utf8" }).trim() ? "-dirty" : ""); } catch { /* not a git checkout */ }
   writeFileSync(join(outDir, csvName), csv(rows));
   writeFileSync(join(outDir, "summary.md"), markdown(rows, { date, commit, csvName, fake, tickMs }));
+  rmSync(partial, { force: true });
   console.log(`\n${rows.length} rows in ${((performance.now() - t0) / 1000).toFixed(0)} s → ${join(outDir, csvName)} + summary.md`);
 }
