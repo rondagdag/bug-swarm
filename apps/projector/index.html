@@ -34,6 +34,20 @@
         70% { opacity: 1; transform: translate(-50%, -160%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -220%) scale(0.95); } }
       @media (prefers-reduced-motion: reduce) { .pop { animation-duration: 0.01s; animation-delay: 0.9s; } }
       #stats { font-size: 26px; margin-top: 4px; }
+      /* Heist meter: how close the bugs are to winning (G-19), with the win line marked. */
+      #heist { margin: 6px 0 4px; font-size: 20px; color: var(--quiet); }
+      #heist .track { position: relative; height: 14px; width: 320px; border-radius: 7px; background: #27272a; overflow: hidden; margin-bottom: 2px; }
+      #heist .track i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #F0E442; transition: width 0.3s; }
+      #heist .track .line { position: absolute; top: 0; bottom: 0; width: 3px; background: #fff; }
+      #heist b { color: var(--ink); }
+      #heist.win b { color: #F0E442; }
+      /* Lobby how-to (story + 3 steps). Hidden once a round starts. */
+      #howto { bottom: 20px; left: 24px; width: min(640px, 42vw); font-size: 24px; line-height: 1.4; display: none; }
+      #howto .story { font-size: 26px; margin-bottom: 10px; }
+      #howto ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+      #howto li { display: flex; align-items: center; gap: 14px; }
+      #howto .ico { flex: none; width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; font-size: 20px; font-weight: 900; color: #111; }
+      #howto .goal { margin-top: 10px; color: #F0E442; font-weight: 700; }
       #timer { font-variant-numeric: tabular-nums; font-weight: 800; }
       #brainPanel { bottom: 20px; left: 24px; width: 600px; display: none; font-size: 28px; }
       #brainPanel .head { margin-bottom: 8px; }
@@ -63,6 +77,7 @@
       <b>Bug Swarm</b> <span id="phase" class="badge">LOBBY</span><br />
       <span id="players">0 bugs</span><br />
       <div id="stats" style="display:none">Round <span id="round">1</span> · <span id="timer">90</span>s · kept <b id="kept">100%</b><br />
+        <div id="heist"><div class="track"><i></i><span class="line"></span></div>bugs stole <b id="stolenPct">0%</b> · need <span id="needPct">40%</span></div>
         <span id="brain" class="badge">RULES</span> threat <b id="threat">LOW</b></div>
       <span id="conn" class="quiet">connecting…</span>
     </div>
@@ -72,6 +87,15 @@
       <div id="codeWrap" style="display:none">or enter code <div class="code" id="code"></div></div>
       <div class="small" id="joinNote"></div>
     </div>
+    <div id="howto" class="hud panel">
+      <div class="story">🐞 You're a <b>bug swarm</b> breaking into a data center. 🤖 The <b>Guardian AI</b> defends the servers.</div>
+      <ol>
+        <li><span class="ico" style="background:#56B4E9">1</span><span><b>Grab:</b> stand still at a server rack for 1 second</span></li>
+        <li><span class="ico" style="background:#2bffb0">2</span><span><b>Steal:</b> carry the gold token to the green exit</span></li>
+        <li><span class="ico" style="background:#D55E00;color:#fff">3</span><span><b>Dodge:</b> the Guardian zaps bugs inside its red circle</span></li>
+      </ol>
+      <div class="goal" id="howtoGoal">Bugs win by stealing over 40% of the tokens before time runs out.</div>
+    </div>
     <div id="presenter" class="hud panel">
       <div><b>Presenter</b></div>
       <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Start round: Random / Rules / Decision</div>
@@ -80,6 +104,7 @@
       <div><kbd>J</kbd>Open join by code: <span id="pOpen">off</span></div>
       <div><kbd>Q</kbd>Show / hide QR</div>
       <div><kbd>P</kbd>Hide this panel</div>
+      <div><kbd>M</kbd>Sound: <span id="pSound">on</span></div>
       <div>Decision: <span id="pDecision">…</span></div>
       <div><kbd>O</kbd>Force offline: <span id="pOffline">off</span></div>
       <div><kbd>B</kbd>Raise budget +1,000: <span id="pBudget">0 / 0</span> calls</div>

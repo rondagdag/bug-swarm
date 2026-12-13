@@ -153,6 +153,7 @@ With 1–2 players, every Rules threshold except hunt is out of reach (shockwave
 - **SOLO-6** Close calls: coming within 1 m of zap range and escaping past 2 m alive, or being alive within 1 m outside a shockwave when it fires, gives +1 personal score and a "CLOSE CALL!" flash. 3 s cooldown per player, at most 5 per player per round (so kiting a guarding Guardian can't take over). Team tokens are unaffected.
 - **SOLO-7** Personal goal: ★ / ★★ / ★★★ for 2 / 4 / 6 tokens in a round, on the phone during and after the round and on the results card.
 - **SOLO-8** Spotlight: when 1–3 humans play among bots, the projector outlines them and keeps their name tags up. World labels sit under the HUD panels.
+- **SOLO-9** Rally squad: during a round, a human's 📣 RALLY button pulls the 6 nearest free bots (within 30 m) into their squad for 8 s (12 s cooldown; no cooldown if no bot is free). Followers trail the leader in a ring; when the leader is within 6 m of an open rack they fan out inside pickup range and grab there; a follower that picks up runs to the exit. Squad bots wear a ring in the leader's colour on the projector, with a "RALLY!" pop and horn. Live room only: the bench never runs it, and bots return to their bench policy when the rally ends, so SOLO-3 holds whenever nobody is rallying.
 
 ---
 
@@ -335,6 +336,8 @@ interface BrainResult {
 
 - **PJ-1** Babylon.js scene: ground grid, 3 racks (height scales with tokens, labelled "LOCKED" when firewalled), exit port, the Guardian, bugs as small meshes with 8 colors × 4 shapes (32 identities), a token glow on carriers, a channel ring on bugs mid-pickup, and a ring effect on shockwave.
 - **PJ-1b** Game feel (presentation only, read from state diffs, no sim change): a pickup flashes the rack cap and flies a token to the bug, carriers get a big bobbing gold orb and a ground halo, a delivery flies the token into the exit with a burst and "+1 Name", a zap throws sparks and flies a dropped token home. A faint red disc shows the Guardian's zap radius. The camera shakes briefly on shockwaves. The phone turns gold while carrying, with "GOT ONE!", "STOLEN! +1" and "ZAPPED!" flashes and distinct buzz patterns.
+- **PJ-1c** Clarity (presentation only): a lobby how-to panel (story + Grab / Steal / Dodge + the win line) on the projector and the phone; a heist meter under the round stats ("bugs stole X% · need 40%"). Bugs are *drawn* pushed apart when they overlap (capped 2 m from their true spot) so crowds read as crowds; the sim still has no bug-to-bug collision.
+- **PJ-1d** Sound (projector only, synthesized with WebAudio, no asset files): pickup bloop, delivery cha-ching, zap crackle, shockwave boom, firewall lock buzz, round start/win/lose stings, a tick each second in the last 10 s, and a bass pulse that speeds up as time runs out or the bugs near the win line. Per-sound throttles keep a 300-bug crowd readable. `M` mutes. Audio starts on the first key or click (browser autoplay rules).
 - **PJ-2** Positions are interpolated between patches for smooth 60 fps.
 - **PJ-3** HUD (HTML overlay, high contrast, ≥ 28 px body text at 1080p):
   - Round, brain, option set, timer, tokens kept %.
@@ -354,6 +357,7 @@ interface BrainResult {
 | `J` | Toggle open join (room code) | `B` | Raise event budget +1,000 |
 | `A` / `X` | Approve / reject coach proposal | `V` | Replay view (§8.4) |
 | `R` | Reset session | `P` | Show/hide panel |
+| `M` | Sound on/off (remembered) | | |
 | `[` / `]` | Bot target −5 / +5 (SOLO-1) | | |
 
 - **PJ-5** Without a presenter key, the projector page is a read-only spectator view.

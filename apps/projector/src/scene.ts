@@ -16,12 +16,14 @@ import "@babylonjs/core/Rendering/outlineRenderer"; // side effect: enables mesh
 import { ARENA_HALF, EXIT, RACKS, SPOTLIGHT_MAX_HUMANS } from "@bugswarm/shared";
 import { fitCamera, reservedBoxes, type Framing } from "./framing.ts";
 import { createFx } from "./fx.ts";
+import type { Audio } from "./audio.ts";
+import { spread, type Spot } from "./spread.ts";
 import { detectEvent, nearestRack, type BugSnap } from "./fx-events.ts";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
-interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap }
+interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number }
 
-export function createScene(canvas: HTMLCanvasElement) {
+export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0.043, 0.051, 0.071, 1);
@@ -68,7 +70,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     const cap = MeshBuilder.CreateBox(`${r.id}-cap`, { width: 2.5, depth: 1.5, height: 0.15 }, scene);
     cap.position.set(r.x, RACK_H + 0.05, r.z);
     cap.material = capMat;
-    return { box, cap, frac: 1, label: null as HTMLDivElement | null, bumpAt: -1e9, arrow: "" };
+    return { box, cap, frac: 1, label: null as HTMLDivElement | null, bumpAt: -1e9, arrow: "", locked: false };
   });
 
   // Exit port.
@@ -155,15 +157,18 @@ export function createScene(canvas: HTMLCanvasElement) {
       fx.fly(rk.cap.position, at.add(new Vector3(0, 1.5, 0)), human ? 320 : 220);
       fx.burst(rk.cap.position, "gold", human ? 12 : 4, 5);
       if (human) fx.pop(at.add(new Vector3(0, 0, -1.6)), "GOT ONE!", "#F0E442", toCss);
+      audio?.play("pickup", { quiet: !human });
     } else if (ev === "deliver") {
       fx.fly(at.add(new Vector3(0, 1.5, 0)), new Vector3(EXIT.x, 0.4, EXIT.z), 240, () => {
         exitBumpAt = performance.now();
+        audio?.play("deliver", { quiet: !human });
         fx.burst(new Vector3(EXIT.x, 0.6, EXIT.z), "gold", human ? 22 : 8, 8);
         fx.ring(new Vector3(EXIT.x, 0, EXIT.z), human ? 5 : 3, "green", 550);
       });
       fx.pop(new Vector3(EXIT.x, 4.5, EXIT.z), human ? `+1 ${bug.name}` : "+1", human ? bug.color : "#F0E442", toCss);
     } else {
       fx.burst(at.add(new Vector3(0, 0.5, 0)), "spark", human ? 14 : 6, 7);
+      audio?.play("zap", { quiet: !human });
       fx.ring(at, 1.6, "spark", 350);
       if (human) fx.shake(0.25);
       if (ev === "zapDrop") {
@@ -178,6 +183,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     const seen = new Set<string>();
     const playing = state?.phase === "playing";
     let anyCarrier = false;
+    const crowd: Spot[] = [];
     const ease = 1 - Math.exp(-dtSec * 14);
     // Spotlight (SOLO-8): with only a few humans among bots, outline them and keep their names up.
     let humans = 0;
@@ -201,15 +207,21 @@ export function createScene(canvas: HTMLCanvasElement) {
           channel.material = channelMat; channel.setEnabled(false);
           const halo = MeshBuilder.CreateTorus(`halo-${id}`, { diameter: 1.7, thickness: 0.12, tessellation: 24 }, scene);
           halo.material = haloMat; halo.setEnabled(false); halo.isPickable = false;
-          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name };
+          // Rally: a ring in the leader's colour under each bot in their squad.
+          const squad = MeshBuilder.CreateTorus(`sq-${id}`, { diameter: 1.25, thickness: 0.16, tessellation: 20 }, scene);
+          squad.setEnabled(false); squad.isPickable = false;
+          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 }, squad, rallyUntil: bug.rallyUntil ?? 0 };
           views.set(id, v);
         }
       }
       v.mesh.material = colorMat(bug.color);
       v.name = bug.name;
       const tx = bug.xd / 10, tz = bug.zd / 10;
-      v.mesh.position.x += (tx - v.mesh.position.x) * ease;
-      v.mesh.position.z += (tz - v.mesh.position.z) * ease;
+      // Drawn a little apart from overlapping bugs (spread.ts); the true spot is tx, tz.
+      v.spot.x = tx; v.spot.z = tz; v.spot.r = (bug.bot ? 0.36 : 0.48) * (bug.carrying ? 1.6 : 1); // carriers make room for their halo
+      if (bug.alive !== false) crowd.push(v.spot); else { v.spot.ox = 0; v.spot.oz = 0; }
+      v.mesh.position.x += (tx + v.spot.ox - v.mesh.position.x) * ease;
+      v.mesh.position.z += (tz + v.spot.oz - v.mesh.position.z) * ease;
       v.mesh.rotation.y += dtSec * 1.5;
       // Zapped bugs vanish until they respawn; carriers show a token; a ring fills while grabbing (G-7..G-9).
       v.mesh.setEnabled(bug.alive !== false);
@@ -230,6 +242,22 @@ export function createScene(canvas: HTMLCanvasElement) {
       const ev = playing && wasPlaying ? detectEvent(v.prev, snap) : null;
       v.prev = snap;
       if (ev) onEvent(ev, v, bug);
+
+      // Rally: the leader shouts, and the squad wears the leader's colour.
+      if ((bug.rallyUntil ?? 0) !== v.rallyUntil) {
+        if (playing && bug.rallyUntil > 0) {
+          fx.pop(v.mesh.position.add(new Vector3(0, 0, -1.6)), "RALLY!", bug.color, toCss);
+          fx.ring(v.mesh.position, 6, "gold", 600);
+          audio?.play("rally");
+        }
+        v.rallyUntil = bug.rallyUntil ?? 0;
+      }
+      const lead = bug.leader ? state.bugs.get(bug.leader) : null;
+      v.squad.setEnabled(!!lead && bug.alive !== false);
+      if (lead && bug.alive !== false) {
+        v.squad.material = colorMat(lead.color);
+        v.squad.position.set(v.mesh.position.x, 0.08, v.mesh.position.z);
+      }
       const ch = bug.alive !== false && bug.channelPct > 0;
       v.channel.setEnabled(ch);
       if (ch) { v.channel.position.set(v.mesh.position.x, 0.05, v.mesh.position.z); v.channel.scaling.setAll(0.3 + 0.7 * (bug.channelPct / 100)); }
@@ -255,7 +283,8 @@ export function createScene(canvas: HTMLCanvasElement) {
         v.label.style.top = `${(p.y / engine.getRenderHeight()) * 100}vh`;
       } else if (v.label) { v.label.remove(); v.label = null; }
     });
-    for (const [id, v] of views) if (!seen.has(id)) { v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.halo.dispose(); v.label?.remove(); views.delete(id); }
+    spread(crowd, dtSec);
+    for (const [id, v] of views) if (!seen.has(id)) { v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.halo.dispose(); v.squad.dispose(); v.label?.remove(); views.delete(id); }
 
     const simNow = state?.simNow ?? 0;
     state?.racks?.forEach((r: any, i: number) => {
@@ -268,6 +297,8 @@ export function createScene(canvas: HTMLCanvasElement) {
       rk.box.position.y = (RACK_H * rk.frac) / 2;
       rk.cap.position.y = RACK_H * rk.frac + 0.05;
       const locked = playing && simNow < r.firewalledUntil;
+      if (locked && !rk.locked) audio?.play("firewall");
+      rk.locked = locked;
       rk.cap.material = locked ? lockedMat : capMat;
       // A pickup (or a token coming home) bounces the cap and flashes an arrow by the count.
       const bump = Math.max(0, 1 - (nowMs - rk.bumpAt) / 450);
@@ -286,7 +317,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       const feet = guardian.position.add(new Vector3(0, -1.3, 0));
       guardianLabel = placeLabel(guardianLabel, playing ? String(g.action).toUpperCase() : null, feet, "#f4f4f5", true);
       if (g.lastShockwaveAt !== lastShock) {
-        if (g.lastShockwaveAt > 0 && lastShock !== -1) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); }
+        if (g.lastShockwaveAt > 0 && lastShock !== -1) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); }
         lastShock = g.lastShockwaveAt;
       }
     }
