@@ -150,6 +150,24 @@ export interface PhoneStatus {
   roundTokens?: number;
   /** Rally squad: when RALLY is ready again (sim ms), and how many bots follow you now. */
   rallyReadyAt?: number; squad?: number;
+  /** Guide arrow (big-room play): unit direction and distance (m) to the next goal, a rack or the exit. */
+  aim?: PhoneAim | null;
+}
+
+export interface PhoneAim { x: number; z: number; d: number; to: "rack" | "exit" }
+
+/**
+ * Auto-grab assist (big-room play). Let go of the stick within this many metres of a rack and the
+ * phone walks your bug in and holds it there until the grab lands. Phone input only: the sim's
+ * pickup rule (G-7: 1 s within PICKUP_RANGE) is unchanged.
+ */
+export const ASSIST_RADIUS_M = 6;
+/** Input the phone sends while the assist is on, or null when it shouldn't steer. Slows down near the rack so it parks inside pickup range. */
+export function assistInput(aim: PhoneAim | null | undefined): { dx: number; dz: number } | null {
+  if (!aim || aim.to !== "rack" || aim.d > ASSIST_RADIUS_M) return null;
+  if (aim.d <= 0.6) return { dx: 0, dz: 0 };
+  const speed = Math.min(1, (aim.d - 0.3) / 2.5);
+  return { dx: +(aim.x * speed).toFixed(2), dz: +(aim.z * speed).toFixed(2) };
 }
 
 /** Bot teammates (SOLO-1): fill the room up to this many bugs; each human replaces a bot. */

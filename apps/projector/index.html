@@ -38,6 +38,33 @@
       @keyframes pop { 0% { opacity: 0; transform: translate(-50%, -20%) scale(0.6); } 15% { opacity: 1; transform: translate(-50%, -60%) scale(1.15); }
         70% { opacity: 1; transform: translate(-50%, -160%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -220%) scale(0.95); } }
       @media (prefers-reduced-motion: reduce) { .pop { animation-duration: 0.01s; animation-delay: 0.9s; } }
+      /* Guardian thought bubble (thought.ts): under the Guardian's action tag, so it never covers a rack's
+         token count (racks sit up-screen of where the Guardian guards); above it when the Guardian is low on screen.
+         Under the HUD panels and the world labels. Sized with --k (HUD scale) when it is set. */
+      .thought { --u: var(--k, 1); position: fixed; z-index: 0; pointer-events: none; transform: translate(-50%, calc(48px * var(--u)));
+        font-size: calc(19px * var(--u)); line-height: 1.25; padding: calc(8px * var(--u)) calc(12px * var(--u)); border-radius: calc(14px * var(--u));
+        background: rgba(9, 9, 11, 0.86); border: calc(2px * var(--u)) solid #56B4E9; color: var(--ink); white-space: nowrap; }
+      /* The thought "dots" toward the Guardian. */
+      .thought::before, .thought::after { content: ""; position: absolute; left: 50%; border-radius: 50%; background: inherit; border: inherit; transform: translateX(-50%); }
+      .thought::before { top: calc(-17px * var(--u)); width: calc(14px * var(--u)); height: calc(14px * var(--u)); }
+      .thought::after { top: calc(-31px * var(--u)); width: calc(8px * var(--u)); height: calc(8px * var(--u)); }
+      .thought.up { transform: translate(-50%, calc(-100% - 70px * var(--u))); }
+      .thought.up::before { top: auto; bottom: calc(-17px * var(--u)); }
+      .thought.up::after { top: auto; bottom: calc(-31px * var(--u)); }
+      .thought .head { font-weight: 800; margin-bottom: calc(2px * var(--u)); }
+      .thought .row { display: grid; grid-template-columns: calc(118px * var(--u)) calc(90px * var(--u)) auto; align-items: center; gap: calc(8px * var(--u)); color: var(--quiet); }
+      .thought .row .bar { height: calc(10px * var(--u)); border-radius: 5px; background: #27272a; overflow: hidden; }
+      .thought .row .bar i { display: block; height: 100%; background: #56B4E9; }
+      .thought .row .pct { font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; }
+      .thought .row.chosen { color: #fff; font-weight: 800; }
+      .thought .row.chosen .bar i { background: #F0E442; }
+      .thought[data-mood="sure"] { border-color: #F0E442; }
+      .thought[data-mood="torn"] { border-color: #CC79A7; }
+      .thought[data-mood="rule"], .thought[data-mood="dice"] { border-color: #71717a; }
+      .thought[data-mood="fallback"] { border-color: var(--warn); }
+      .thought.flip { animation: think 0.35s ease-out; }
+      @keyframes think { 0% { scale: 1; } 40% { scale: 1.12; } 100% { scale: 1; } }
+      @media (prefers-reduced-motion: reduce) { .thought.flip { animation: none; } }
       #stats { font-size: 26px; margin-top: 4px; }
       /* Heist meter: how close the bugs are to winning (G-19), with the win line marked. */
       #heist { margin: 6px 0 4px; font-size: 20px; color: var(--quiet); }
@@ -53,6 +80,19 @@
       #howto li { display: flex; align-items: center; gap: 14px; }
       #howto .ico { flex: none; width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; font-size: 20px; font-weight: 900; color: #111; }
       #howto .goal { margin-top: 10px; color: #F0E442; font-weight: 700; }
+      /* Big-room lobby: a warm-up banner with a live join counter, so the hesitant see the room filling up. */
+      #warm { top: 20px; left: 50%; transform: translateX(-50%); text-align: center; display: none; padding: 12px 28px; }
+      #warm .t { font-size: 30px; font-weight: 900; letter-spacing: 2px; color: #F0E442; }
+      #warm .n { font-size: 64px; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; display: inline-block; }
+      #warm .n.bump { animation: bump 0.45s ease-out; }
+      @media (max-width: 1400px) { #warm { padding: 8px 16px; } #warm .t { font-size: 20px; } #warm .n { font-size: 44px; } #warm .s { font-size: 17px; } }
+      @media (prefers-reduced-motion: reduce) { #warm .n.bump { animation: none; } }
+      #warm .s { font-size: 22px; color: var(--quiet); }
+      @keyframes bump { 0% { transform: scale(1); } 30% { transform: scale(1.35); color: #2bffb0; } 100% { transform: scale(1); } }
+      /* Latecomers: during a round the QR shrinks into the corner instead of covering the arena. */
+      #join.mini { font-size: 18px; padding: 8px 10px; }
+      #join.mini img { width: 120px; height: 120px; margin: 4px auto; }
+      #join.mini .small, #join.mini #codeWrap { display: none !important; }
       #timer { font-variant-numeric: tabular-nums; font-weight: 800; }
       #brainPanel { bottom: calc(20px * var(--k)); left: calc(24px * var(--k)); transform-origin: bottom left; width: 600px; display: none; font-size: 28px; }
       #brainPanel .head { margin-bottom: 8px; }
@@ -67,6 +107,27 @@
       .bar.na { opacity: 0.4; }
       .bar.na .pct { font-weight: 400; }
       .badge.fallback { background: var(--warn); color: #111; }
+      /* Instant replay (replay.ts): letterbox bars and a caption while the best moment plays back. */
+      .letterbox { position: fixed; left: 0; right: 0; height: 9vh; background: #000; z-index: 1; pointer-events: none; transform: scaleY(0); transition: transform 0.35s; }
+      #lbTop { top: 0; transform-origin: top; } #lbBottom { bottom: 0; transform-origin: bottom; }
+      body.replaying .letterbox { transform: scaleY(1); }
+      #replay { --u: var(--k, 1); position: fixed; top: 2.2vh; left: 50%; transform: translateX(-50%); z-index: 3; display: none; pointer-events: none; text-align: center;
+        font-size: calc(30px * var(--u)); font-weight: 900; letter-spacing: 0.04em; color: #fff; text-shadow: 0 2px 0 #000; }
+      body.replaying #replay { display: block; }
+      body.replaying #top, body.replaying #presenter, body.replaying #join { opacity: 0.25; }
+      #replay .rec { display: inline-block; width: 0.6em; height: 0.6em; border-radius: 50%; background: #D55E00; margin-right: 0.4em; animation: rec 1s steps(2) infinite; }
+      @keyframes rec { 50% { opacity: 0; } }
+      #replay .cap { color: #F0E442; }
+      #replayBar { width: calc(360px * var(--u)); height: calc(6px * var(--u)); margin: calc(6px * var(--u)) auto 0; background: #3f3f46; border-radius: 3px; overflow: hidden; }
+      #replayBar i { display: block; height: 100%; width: 0; background: #F0E442; }
+      #replay .skip { display: none; } body.presenter #replay .skip { display: block; }
+      #replay .skip { font-size: calc(16px * var(--u)); font-weight: 600; color: var(--quiet); letter-spacing: 0; margin-top: calc(4px * var(--u)); }
+      /* Highlight tiles on the results card. */
+      #result .highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 14px 0 6px; }
+      #result .tile { background: #18181b; border: 2px solid #3f3f46; border-radius: 12px; padding: 10px 14px; }
+      #result .tile .t { font-size: 18px; color: var(--quiet); font-weight: 700; }
+      #result .tile .big { font-size: 30px; font-weight: 900; color: #F0E442; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #result .tile .small { font-size: 17px; color: var(--ink); }
       #result { inset: 0; display: none; align-items: center; justify-content: center; }
       #result .panel { min-width: 640px; max-width: 900px; font-size: 26px; line-height: 1.45; padding: 28px 36px; }
       #result h2 { margin: 0 0 6px; font-size: 52px; }
@@ -92,6 +153,11 @@
       <div id="codeWrap" style="display:none">or enter code <div class="code" id="code"></div></div>
       <div class="small" id="joinNote"></div>
     </div>
+    <div id="warm" class="hud panel" aria-live="polite">
+      <div class="t" id="warmTitle">WARM-UP · SCAN & MOVE YOUR BUG</div>
+      <div><span class="n" id="joined">0</span> <span class="s" id="joinedWord">bugs joined</span></div>
+      <div class="s" id="warmSub">Find your colour + shape. New bugs wave 👋</div>
+    </div>
     <div id="howto" class="hud panel">
       <div class="story">🐞 You're a <b>bug swarm</b> breaking into a data center. 🤖 The <b>Guardian AI</b> defends the servers.</div>
       <ol>
@@ -103,7 +169,7 @@
     </div>
     <div id="presenter" class="hud panel">
       <div><b>Presenter</b></div>
-      <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Start round: Random / Rules / Decision</div>
+      <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Start round: Practice (Random) / Rules / Decision</div>
       <div><kbd>S</kbd>Stop round · <kbd>R</kbd><kbd>R</kbd>Reset scores</div>
       <div><kbd>L</kbd>Lock room: <span id="pLock">off</span></div>
       <div><kbd>J</kbd>Open join by code: <span id="pOpen">off</span></div>
@@ -120,6 +186,9 @@
       <div class="head"><b>Guardian's options</b><span class="kind" id="scoresKind"></span></div>
       <div id="bars"></div>
     </div>
+    <div class="letterbox" id="lbTop"></div><div class="letterbox" id="lbBottom"></div>
+    <div id="replay" role="status" aria-live="polite"><span class="rec"></span>INSTANT REPLAY · <span class="cap" id="replayCaption"></span>
+      <div id="replayBar"><i></i></div><div class="skip">Enter to skip</div></div>
     <div id="notice" class="hud"><div class="panel" id="noticeText"></div></div>
     <div id="result" class="hud"><div class="panel" id="resultBody" role="status" aria-live="polite"></div></div>
     <script type="module" src="/src/main.ts"></script>

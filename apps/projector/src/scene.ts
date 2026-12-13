@@ -20,6 +20,7 @@ import { createFx } from "./fx.ts";
 import type { Audio } from "./audio.ts";
 import { spread, type Spot } from "./spread.ts";
 import { detectEvent, nearestRack, type BugSnap } from "./fx-events.ts";
+import { thoughtFor, thoughtText, actionWord, type Thought } from "./thought.ts";
 import { buildBeetleKit, buildTower, buildTowerKit, dressBeetle, disposeBeetle, setBeetleTheme, setTowerLights, lightsFor, angleTo, yawFor, TOWER_TOP, type BeetleParts, type Shape } from "./models.ts";
 import { createRobot } from "./robot.ts";
 import { actionColor, actionTag } from "./actions.ts";
@@ -27,7 +28,7 @@ import { createSnow, createTrail } from "./trail.ts";
 import { getTheme, onTheme, toggleTheme } from "./theme.ts";
 import { RESPAWN_SECONDS } from "@bugswarm/shared";
 
-interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number }
+interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number; hello: number }
 
 export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
@@ -130,6 +131,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const robot = createRobot(scene);
   const guardian = robot.model.root; // eased toward the synced spot by robot.update()
   let guardianLabel: HTMLDivElement | null = null;
+  const bubble = createBubble();
 
   // Shockwave blast ring (G-13).
   const blast = MeshBuilder.CreateTorus("blast", { diameter: 2, thickness: 0.12, tessellation: 64 }, scene);
@@ -230,8 +232,13 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     }
   });
 
+  const HELLO_MS = 4000;
+  let primed = false; // bugs already there when the projector (re)loads don't wave
+  let lastReplay = false; // bugs that reappear going into or out of a replay don't wave either
   function sync(state: any, dtSec: number, nowMs: number) {
     const seen = new Set<string>();
+    const replaySwitch = !!state?.replay || lastReplay;
+    lastReplay = !!state?.replay;
     const playing = state?.phase === "playing";
     let anyCarrier = false;
     const crowd: Spot[] = [];
@@ -267,7 +274,9 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
           // Rally: a ring in the leader's colour under each bot in their squad.
           const squad = MeshBuilder.CreateTorus(`sq-${id}`, { diameter: 1.25, thickness: 0.16, tessellation: 20 }, scene);
           squad.setEnabled(false); squad.isPickable = false;
-          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 }, squad, rallyUntil: bug.rallyUntil ?? 0 };
+          // "That's you!": a phone that joins after the first frame waves for 4 s, so the new player spots their bug.
+          const hello = primed && !bug.bot && !replaySwitch ? nowMs + HELLO_MS : 0;
+          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: hello, hello, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 }, squad, rallyUntil: bug.rallyUntil ?? 0 };
           views.set(id, v);
         }
       }
@@ -350,7 +359,8 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       const shrink = alive ? 1 : Math.max(0.2, 1 - deadFor / RESPAWN_SECONDS);
       const s = (pulsing ? 1.6 + 0.5 * Math.sin(nowMs / 70) : base) * shrink;
       v.mesh.scaling.setAll(s);
-      const lit = spotlight && !bug.bot && bug.alive !== false;
+      // The replay's hero (highlights.ts) gets the same outline and name tag.
+      const lit = (spotlight && !bug.bot || !!bug.hero) && bug.alive !== false;
       if (v.mesh.renderOutline !== lit) {
         v.mesh.renderOutline = lit;
         v.mesh.outlineColor = Color3.White();
@@ -358,7 +368,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       }
       if (pulsing || lit) {
         if (!v.label) { v.label = document.createElement("div"); v.label.className = "label"; document.body.appendChild(v.label); }
-        v.label.textContent = v.name;
+        v.label.textContent = nowMs < v.hello ? `👋 ${v.name}` : v.name || "bot";
         v.label.style.color = bug.color;
         const p = project(v.mesh.position);
         v.label.style.left = `${(p.x / engine.getRenderWidth()) * 100}vw`;
@@ -366,6 +376,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       } else if (v.label) { v.label.remove(); v.label = null; }
     });
     spread(crowd, dtSec);
+    if (state?.bugs) primed = true;
     for (const [id, v] of views) if (!seen.has(id)) { const lk = looks.get(id); if (lk) disposeBeetle(lk.parts); looks.delete(id); v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.halo.dispose(); v.squad.dispose(); v.label?.remove(); views.delete(id); }
 
     const simNow = state?.simNow ?? 0;
@@ -397,11 +408,14 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     if (g) {
       robot.update({ playing, action: String(g.action), threat: String(g.threat), x: g.xd / 10, z: g.zd / 10, zapRadius: g.zapRadius || 0,
         racks: racks.map((rk) => ({ locked: rk.locked, frac: rk.frac })) }, nowMs, dtSec);
-      // Under the Guardian's feet: above it would collide with the token count of the rack it guards.
-      const feet = guardian.position.add(new Vector3(0, -1.3, 0));
+      // Under the Guardian's feet (the robot stands on the ground): above it would collide with the token count of the rack it guards.
+      const feet = guardian.position.clone();
       guardianLabel = placeLabel(guardianLabel, playing ? actionTag(String(g.action)) : null, feet, actionColor(String(g.action)), true);
+      bubble.update(playing ? thoughtFor({ brain: state.brain, brainSource: state.brainSource, scoresKind: state.scoresKind, guardian: g }) : null);
+      if (playing) bubble.place(project(feet), engine.getRenderWidth(), engine.getRenderHeight());
       if (g.lastShockwaveAt !== lastShock) {
-        if (g.lastShockwaveAt > 0 && lastShock !== -1) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); robot.blast(nowMs); }
+        // Only between two "playing" frames: switching to or from a replay changes it without a blast.
+        if (g.lastShockwaveAt > 0 && lastShock !== -1 && playing && wasPlaying) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); robot.blast(nowMs); }
         lastShock = g.lastShockwaveAt;
       }
     }
@@ -426,6 +440,55 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     camera.target.subtractInPlace(shakeNow);
     shakeNow = fx.update(nowMs, dtSec);
     camera.target.addInPlace(shakeNow);
+  }
+
+  /**
+   * The Guardian's thought bubble (thought.ts), under its action tag: the racks sit up-screen of where the
+   * Guardian guards, so this clears their token counts. It flips above the Guardian when the Guardian is low on screen.
+   */
+  function createBubble() {
+    const el = document.createElement("div");
+    el.className = "thought";
+    el.setAttribute("role", "status");
+    el.style.display = "none";
+    document.body.appendChild(el);
+    let key = "", pick = "";
+    return {
+      update(t: Thought | null) {
+        el.style.display = t ? "block" : "none";
+        if (!t) { key = ""; pick = ""; return; }
+        const k = t.head + "|" + t.rows.map((r) => `${r.action}${r.pct}${r.chosen ? "*" : ""}`).join(",");
+        if (k === key) return;
+        key = k;
+        el.dataset.mood = t.mood;
+        const chosen = t.rows.find((r) => r.chosen)?.action;
+        el.style.borderColor = chosen && t.mood !== "torn" ? actionColor(chosen) : "";
+        const head = document.createElement("div");
+        head.className = "head"; head.textContent = t.head;
+        const rows = t.rows.map((r) => {
+          const row = document.createElement("div");
+          row.className = "row" + (r.chosen ? " chosen" : "");
+          const name = document.createElement("span"); name.className = "name"; name.textContent = r.chosen ? actionWord(r.action) : r.action;
+          const bar = document.createElement("span"); bar.className = "bar"; const fill = document.createElement("i"); fill.style.width = `${r.pct}%`; bar.append(fill);
+          // Same colour as the robot's move telegraph (actions.ts), so the bubble and the arena teach each other.
+          fill.style.background = actionColor(r.action); if (r.chosen) name.style.color = actionColor(r.action);
+          const pct = document.createElement("span"); pct.className = "pct"; pct.textContent = `${r.pct}%`;
+          row.append(name, bar, pct);
+          return row;
+        });
+        el.replaceChildren(head, ...rows);
+        el.setAttribute("aria-label", "Guardian thinks: " + thoughtText(t));
+        // A changed mind gets a little bounce, so the crowd sees the AI switch plans.
+        const now = t.rows.find((r) => r.chosen)?.action ?? t.head;
+        if (pick && now !== pick) { el.classList.remove("flip"); void el.offsetWidth; el.classList.add("flip"); }
+        pick = now;
+      },
+      place(p: Vector3, w: number, h: number) {
+        el.classList.toggle("up", p.y / h > 0.62);
+        el.style.left = `${(p.x / w) * 100}vw`;
+        el.style.top = `${(p.y / h) * 100}vh`;
+      },
+    };
   }
 
   return {
