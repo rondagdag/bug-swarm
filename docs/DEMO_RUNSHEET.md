@@ -20,15 +20,15 @@ Closer: *"Use the right tool for the right problem. Fast model for the reflex. A
 |---|---|---|---|
 | 0:00 | **Hook + join.** QR up, lobby fills, bugs wave. Bots fill the gaps. 🟡 #65 | `Q` QR · `J` typed code · `H` holiday skin 🟡 | "Grab your phone. You're a bug. Steal tokens from the racks. Thumb stick to move, hold still on a rack to grab, carry it out. Red ring means zap." |
 | 1:00 | **Live Decision round.** Thought bubble shows top 3 moves + odds. 🟡 #66 | `3` | "A decision model picks one of 5 moves, twice a second. Watch it think." |
-| ~2:40 | **Highlight reel**, then results card. Coach card starts *"reviewing the round..."* 🟡 #66 #69 | `Enter` skips the reel only. **Don't close the cards.** | "Closest call of the round. Who was that?" |
+| ~2:40 | **Highlight reel**, then results + Coach card. Card pulses orange: *"Your call, presenter"*, 30 s countdown. 🟡 #66 #69 | `Enter` skips the reel only. **Press `A` within 30 s.** Don't close the cards. | "Closest call of the round. The Coach has a suggestion. Yes, let's try it. I'll explain after the slides." |
 | 4:00 | **Slides** (fast brain + slow brain, how it was built, game feel, cost). | Switch window to the deck. Leave the projector tab open. | "System 1 plays. System 2 coaches." |
-| 11:00 | **Coach reviews their round.** Back to the projector: tip, tools it called, word diff. 🟡 #69 | `A` approve (`X` reject) | "This is the slow brain. Agent Framework runs the tool loop. It proposes. I decide." |
+| 11:00 | **Coach reviews their round.** Back to the projector: green *"Approved ✓ New wording is live: v2-coached"*, tools it called, word diff. 🟡 #69 | none: walk through the card | "This is the slow brain. Agent Framework runs the tool loop. It proposes. I decide." |
 | ~12:00 | **Rematch** on `v2-coached`. | `Esc` close cards · `3` | "Same model. Better options. Designing the options *is* the prompt engineering." |
 | 14:00 | **Takeaways.** Back to the deck. | `S` if the round is still going | "Fast model for the reflex. Agent for the review. Rules for when the Wi-Fi dies." |
 
 **Live dies?** Play the 60-second dry-run clip in the deck and keep talking. Don't debug on stage.
 
-**Coach card timing:** it shows within ~8 s of round end and stays until you press `Enter`/`Esc`. So close nothing before the slides. If you closed it by mistake, the approve beat waits for the rematch round's review.
+**Coach card timing:** it shows within ~8 s of round end. A proposal waits **30 s** for `A`/`X`; no answer (or a new round) keeps the old wording. So approve right after the round, then go to slides. Close nothing until the rematch. (Asked the Coach thread for a no-countdown setting; if it lands, the `A` press moves back to 11:00.)
 
 **Whoever wins:** live rounds are the illustration, the benchmark is the evidence. If Decision loses, that's the Coach beat. Don't argue with the score.
 
@@ -60,7 +60,7 @@ Numbers: Dec 13 bench, 1,000 rounds per cell, bots only (`phase5/summary-preview
 | `L` | Lock / unlock the room | ✅ |
 | `P` | Hide / show presenter panel | ✅ |
 | `M` | Mute / unmute | ✅ |
-| `A` / `X` | Approve / reject Coach proposal (only while one shows). Approved wording = option set `v2-coached` from the next `3` | 🟡 PR #69 |
+| `A` / `X` | Approve / reject Coach proposal, **within 30 s** while the card pulses orange. Approved = option set `v2-coached` from the next `3` | 🟡 PR #69 |
 | `H` | Holiday skin "Gremlins of Christmas" (also `?theme=holiday`) | 🟡 looks thread |
 | Mouse drag in lobby | Camera slowly orbits; drag to spin. Snaps back when a round starts | 🟡 looks thread |
 | `C` | Reset camera to the game view | 🟡 looks thread |
