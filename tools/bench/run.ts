@@ -15,7 +15,7 @@
 import { SIM_STEP_MS, type Action } from "@bugswarm/shared";
 import { guardBrain, randomBrain, rulesBrain, type Brain, type BrainResult } from "../../apps/server/src/brains/brain.ts";
 import { buildGuardianView } from "../../apps/server/src/brains/view.ts";
-import type { LockstepDecisionBrain } from "../../apps/server/src/brains/decision/brain.ts";
+import type { LockstepDecisionBrain, RealtimeDecisionBrain } from "../../apps/server/src/brains/decision/brain.ts";
 import {
   addBug, createWorld, seededRng, setGuardianAction, setInput, startRound, step, type RoundSummary, type World,
 } from "../../apps/server/src/sim/world.ts";
@@ -81,6 +81,25 @@ export async function runRoundLockstep(o: Omit<RunOpts, "brain">, brain: Lockste
   const g = roundSteps(o);
   let r = g.next();
   while (!r.done) r = g.next((await brain.decide(buildGuardianView(r.value))).pick);
+  return r.value;
+}
+
+/**
+ * One round in realtime (BENCH-5): the sim is paced to the wall clock, so Decision answers arrive with
+ * their real latency against the virtual clock. Build the brain with `now: () => clock.t`.
+ * A 90 s round takes ~90 s of wall time.
+ */
+export async function runRoundRealtime(o: Omit<RunOpts, "brain">, brain: RealtimeDecisionBrain, clock: { t: number }): Promise<RoundSummary> {
+  const g = roundSteps(o);
+  const start = performance.now();
+  let r = g.next();
+  while (!r.done) {
+    clock.t = r.value.now;
+    const wait = start + r.value.now - performance.now();
+    // Always yield to the event loop so finished calls land before this tick reads them.
+    await new Promise((res) => setTimeout(res, Math.max(0, wait)));
+    r = g.next(brain.decide(buildGuardianView(r.value)).pick);
+  }
   return r.value;
 }
 
