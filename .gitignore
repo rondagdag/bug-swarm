@@ -6,6 +6,9 @@ bin/
 obj/
 .DS_Store
 logs/
+.venv/
+__pycache__/
+.pytest_cache/
 
 # Benchmark results are committed (BENCH-8); partial files are not
 !docs/results/bench-*.csv

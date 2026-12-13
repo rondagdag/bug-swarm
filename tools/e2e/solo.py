@@ -49,7 +49,8 @@ async def main():
         # SOLO-8: the spotlight puts a name tag on the one human (and only them).
         await proj.keyboard.press("2")
         await asyncio.sleep(1.5)
-        tags = await proj.evaluate("[...document.querySelectorAll('.label:not(.tag)')].map(e => e.textContent)")
+        # A phone that joins after the projector waves for 4 s ("👋 name", #65): same tag, so drop the wave.
+        tags = await proj.evaluate("[...document.querySelectorAll('.label:not(.tag)')].map(e => e.textContent.replace(/^👋 /, ''))")
         note(tags == [name], f"spotlight: name tag on the human only ({tags})")
 
         # SOLO-5 / SOLO-7 on the phone.
@@ -57,15 +58,20 @@ async def main():
         goal = await phone.text_content("#goal")
         note(any(w in danger for w in ["HUNTING", "GUARDING", "SHOCKWAVE", "FIREWALL", "REBOOTING"]) and " m" in danger, f"phone danger sense: '{danger}'")
         note("☆☆☆" in goal and "/2 tokens" in goal, f"phone goal: '{goal}'")
-        # Phase 4.5 follow-up: at 1600x900 the camera keeps the spawn line and the exit clear of the HUD panels.
-        covered = await proj.evaluate("""() => {
-          const boxes = ['brainPanel', 'join', 'top'].map(id => document.getElementById(id).getBoundingClientRect()).filter(r => r.width);
-          const pts = [];
-          for (let x = -18; x <= 18; x += 2) for (const z of [-19, -17]) pts.push([x, z]);
-          pts.push([0, -19]);
-          return pts.filter(([x, z]) => { const [sx, sy] = window.__bs.project(x, 0, z);
-            return boxes.some(b => sx >= b.left && sx <= b.right && sy >= b.top && sy <= b.bottom); }); }""")
-        note(covered == [], f"spawn line and exit clear of the HUD panels at 1600x900 (covered: {covered})")
+        # Phase 4.5 follow-up: the camera keeps the spawn line and the exit clear of the HUD panels.
+        # The HUD scales with the window (hud.ts), so this holds on a 720p projector too.
+        for w, h in [(1280, 720), (1600, 900)]:
+            await proj.set_viewport_size({"width": w, "height": h})
+            await asyncio.sleep(1.0)  # the refit waits 150 ms for a resize to settle
+            covered = await proj.evaluate("""() => {
+              const boxes = ['brainPanel', 'join', 'top'].map(id => document.getElementById(id).getBoundingClientRect()).filter(r => r.width);
+              const pts = [];
+              for (let x = -18; x <= 18; x += 2) for (const z of [-19, -17]) pts.push([x, z]);
+              pts.push([0, -19]);
+              return pts.filter(([x, z]) => { const [sx, sy] = window.__bs.project(x, 0, z);
+                return sx < 0 || sy < 0 || sx > innerWidth || sy > innerHeight ||
+                  boxes.some(b => sx >= b.left && sx <= b.right && sy >= b.top && sy <= b.bottom); }); }""")
+            note(covered == [], f"spawn line and exit on screen and clear of the HUD panels at {w}x{h} (covered: {covered})")
         await proj.screenshot(path=SHOT + "solo-projector.png")
         await phone.screenshot(path=SHOT + "solo-phone.png")
 
@@ -89,7 +95,9 @@ async def main():
 
         # The point of SOLO-1: with bots in, one human sees the Guardian use all five moves in a round.
         await proj.wait_for_function("window.__bs.state.phase === 'ended'", timeout=120000)
-        await asyncio.sleep(0.5)
+        # The highlight reel (#66) plays first; the card comes after it.
+        await proj.wait_for_function("getComputedStyle(document.getElementById('result')).display !== 'none'", timeout=20000)
+        await asyncio.sleep(0.3)
         moves = await proj.text_content("#result")
         seen = [a for a in ["hunt", "guard", "shockwave", "firewall", "reboot"] if a + " " in moves]
         note(len(seen) >= 4, f"Rules uses {len(seen)} of 5 moves in a solo round: {seen}")

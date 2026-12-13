@@ -150,6 +150,24 @@ export interface PhoneStatus {
   roundTokens?: number;
   /** Rally squad: when RALLY is ready again (sim ms), and how many bots follow you now. */
   rallyReadyAt?: number; squad?: number;
+  /** Guide arrow (big-room play): unit direction and distance (m) to the next goal, a rack or the exit. */
+  aim?: PhoneAim | null;
+}
+
+export interface PhoneAim { x: number; z: number; d: number; to: "rack" | "exit" }
+
+/**
+ * Auto-grab assist (big-room play). Let go of the stick within this many metres of a rack and the
+ * phone walks your bug in and holds it there until the grab lands. Phone input only: the sim's
+ * pickup rule (G-7: 1 s within PICKUP_RANGE) is unchanged.
+ */
+export const ASSIST_RADIUS_M = 6;
+/** Input the phone sends while the assist is on, or null when it shouldn't steer. Slows down near the rack so it parks inside pickup range. */
+export function assistInput(aim: PhoneAim | null | undefined): { dx: number; dz: number } | null {
+  if (!aim || aim.to !== "rack" || aim.d > ASSIST_RADIUS_M) return null;
+  if (aim.d <= 0.6) return { dx: 0, dz: 0 };
+  const speed = Math.min(1, (aim.d - 0.3) / 2.5);
+  return { dx: +(aim.x * speed).toFixed(2), dz: +(aim.z * speed).toFixed(2) };
 }
 
 /** Bot teammates (SOLO-1): fill the room up to this many bugs; each human replaces a bot. */
@@ -175,8 +193,23 @@ export interface RoundResult {
   topThieves: { name: string; score: number; stars: number }[];
 }
 
-export interface CoachProposal { kind: "criteria" | "instructions"; action?: Action; before: string; after: string }
-export interface CoachMsg { round: number; text: string; source: "coach" | "offline"; proposal: CoachProposal | null }
+export interface CoachProposal { kind: "criteria" | "instructions"; action?: Action; before: string; after: string; why?: string }
+/** One tool call the Coach agent made (Agent Framework harness), for the projector's trace strip. */
+export interface CoachTraceStep { tool: string; note: string }
+/**
+ * `thinking`: sent at round end while the Coach works. `coach`: the agent's review.
+ * `offline`: the server's own summary (Coach down, slow or not configured, CO-4).
+ */
+export interface CoachMsg {
+  round: number; text: string; source: "thinking" | "coach" | "offline"; proposal: CoachProposal | null;
+  trace?: CoachTraceStep[]; model?: string; ms?: number;
+  /** With a proposal: ms left before the server keeps the current wording on its own (CO-5). Absent = no time limit. */
+  decideInMs?: number;
+}
+/** Default time the presenter has to press A or X (server: COACH_DECIDE_SECONDS, 0 = wait for an answer). */
+export const COACH_DECIDE_MS = 30_000; // the highlight replay plays first, so leave room
+/** Sent after the presenter approves (A) or rejects (X) a proposal (CO-5). */
+export interface CoachDecisionMsg { approved: boolean; optionSet: string; round: number; /** true when time ran out */ auto?: boolean }
 
 // ---------- identity (no free text; no real first names) ----------
 const ADJ = [

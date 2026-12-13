@@ -8,7 +8,8 @@
     "start": "tsx --env-file-if-exists=../../.env src/main.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run",
-    "smoke": "tsx smoke/smoke.ts"
+    "smoke": "tsx smoke/smoke.ts",
+    "cloud-check": "tsx smoke/cloud.ts"
   },
   "dependencies": {
     "@azure/identity": "^4.14.1",

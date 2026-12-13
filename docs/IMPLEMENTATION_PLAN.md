@@ -17,7 +17,9 @@ Phases 1–4.5 are merged, well ahead of the target dates. Two items still need 
 | 3. Brains + balance | Merged. Rules wins 43 / 57 / 45% at N = 20 / 100 / 300 | PR #50 |
 | 4. Decision | Merged, tested against a local fake. **Needs one live Azure round** (DoD) | PR #52 |
 | 4.5 Small-crowd play | Merged. HUD follow-up: the camera now keeps the arena clear of the panels | PRs #53, #54 |
-| 5–7 | Not started | |
+| 5. Benchmark + article | In progress (draft PR #56) | `tools/bench` |
+| 6. Coach | Started early for the Dec 14 demo: Coach service, server flow, projector card, approve/reject (tasks 1–3 minus replay). Needs one live run with a Foundry chat deployment | `apps/coach`, `apps/server/src/coach.ts`, `apps/projector/src/coach-card.ts` |
+| 7 | Not started | |
 
 ## Overview
 
@@ -180,11 +182,11 @@ Added after a playtest: with 1–2 players every Rules threshold except hunt is 
 ## Phase 6 — Coach + polish (CO-1..CO-7, REPLAY-1, NFR-7, NFR-9)
 
 **Tasks**
-1. `apps/coach`: .NET minimal API, `/coach` + `/health`, Agent Framework agent on the chosen Foundry model (OQ-6); proposals limited to wording (CO-6).
-2. Server: post on round end, offline summary fallback, option-set versioning, approve/reject flow (CO-5).
-3. Projector: coach card with the diff; replay view (REPLAY-1, stretch).
+1. ✅ `apps/coach`: Python (FastAPI) service, `/coach` + `/health`, Agent Framework agent with tools and a guardrail tool (CO-6, CO-8); scripted model for tests and backup (CO-10). Live run on the chosen Foundry model (OQ-6) still to do.
+2. ✅ Server: post on round end, offline summary fallback, option-set versioning, approve/reject flow (CO-5, CO-9).
+3. ✅ Projector: coach card with the word diff and tool trace. Replay view (REPLAY-1, stretch) not started.
 4. Polish: CC0 sounds, `ASSETS.md`, colorblind check, big HUD type, QR legibility from 15 m.
-5. Second container for the coach; hosted solo mode (bots + one phone, public-room limits).
+5. Second container for the coach (`apps/coach/Dockerfile` exists; deploy script not yet); hosted solo mode (bots + one phone, public-room limits).
 6. **Jan 6: publish the article, make the repo public.**
 
 **DoD:** acceptance criteria 1–6 pass in the cloud.
@@ -209,7 +211,7 @@ bug-swarm/
 ├─ apps/server/         main.ts, rooms/ (ArenaRoom, state), sim/ (pure core), brains/ (random, rules, decision, breaker, view), coach.ts, metrics.ts, log.ts
 ├─ apps/projector/      Babylon scene, HUD overlay, presenter panel, replay view
 ├─ apps/phone/          controller
-├─ apps/coach/          .NET Agent Framework service
+├─ apps/coach/          Python Agent Framework service
 ├─ tools/bench/         headless benchmark + balance sweep
 ├─ tools/bots/          networked bots (load + rehearsal)
 ├─ tools/latency-test/  Phase 0 spike + scenarios.ts

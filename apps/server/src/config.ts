@@ -27,6 +27,16 @@ export const config = {
   /** Bot teammates fill the room up to this many bugs (SOLO-1). 0 = no bots. */
   botTarget: Math.min(BOT_TARGET_MAX, Math.max(0, num(process.env.BOT_TARGET, BOT_TARGET_DEFAULT))),
   dailyCallCap: num(process.env.DAILY_CALL_CAP, 20000),
+  // ---------- Coach (SPEC §6) ----------
+  /** Base URL of the Python Coach (apps/coach). Empty = no Coach; round ends show the offline summary. */
+  coachUrl: (process.env.COACH_URL ?? "").trim().replace(/\/+$/, ""),
+  /** Optional shared secret, sent as x-coach-key. Must match the Coach's COACH_KEY. */
+  coachKey: process.env.COACH_KEY ?? "",
+  /** CO-1: the server waits this long, then shows its own summary. */
+  coachTimeoutMs: num(process.env.COACH_TIMEOUT_MS, 8000),
+  /** CO-5b: seconds to press A or X before the old wording is kept. 0 = wait until A, X or the next round. */
+  coachDecideMs: Math.max(0, num(process.env.COACH_DECIDE_SECONDS, 30)) * 1000,
+
   /** Where tick logs go (TEL-1/2). Empty = no logs. */
   logDir: process.env.LOG_DIR ?? "logs",
 };
