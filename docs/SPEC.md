@@ -1,6 +1,6 @@
 # Bug Swarm vs. the Guardian — Technical Spec
 
-Status: **draft v0.4** · Owner: Ron Dagdag · Last updated: 2026-11-29
+Status: **draft v0.6** · Owner: Ron Dagdag · Last updated: 2026-12-13
 Changes from v0.1: see [§17 Changelog](#17-changelog). Requirement IDs are referenced by the plan and by tests.
 
 ---
@@ -343,6 +343,11 @@ interface BrainResult {
 - **PJ-1b** Game feel (presentation only, read from state diffs, no sim change): a pickup flashes the rack cap and flies a token to the bug, carriers get a big bobbing gold orb and a ground halo, a delivery flies the token into the exit with a burst and "+1 Name", a zap throws sparks and flies a dropped token home. A faint red disc shows the Guardian's zap radius. The camera shakes briefly on shockwaves. The phone turns gold while carrying, with "GOT ONE!", "STOLEN! +1" and "ZAPPED!" flashes and distinct buzz patterns.
 - **PJ-1c** Clarity (presentation only): a lobby how-to panel (story + Grab / Steal / Dodge + the win line) on the projector and the phone; a heist meter under the round stats ("bugs stole X% · need 40%"). Bugs are *drawn* pushed apart when they overlap (capped 2 m from their true spot) so crowds read as crowds; the sim still has no bug-to-bug collision.
 - **PJ-1d** Sound (projector only, synthesized with WebAudio, no asset files): pickup bloop, delivery cha-ching, zap crackle, shockwave boom, firewall lock buzz, round start/win/lose stings, a tick each second in the last 10 s, and a bass pulse that speeds up as time runs out or the bugs near the win line. Per-sound throttles keep a 300-bug crowd readable. `M` mutes. Audio starts on the first key or click (browser autoplay rules).
+- **PJ-1e** Look (draw only, built in code from Babylon.js shapes, no asset files): a Guardian robot that acts out each move in that move's colour (guard blue shield, hunt red searchlight, shockwave yellow blast, reboot green beams, firewall orange wall), server-cabinet racks with 20 token lights (one dark per 5% stolen) and a small %, beetle bugs (colour shell, shape on the back; bots grey and smaller), carriers with a coin overhead and a gold trail, zapped bugs flipped over. The zap disc stays red. Lobby camera slowly orbits and can be dragged; a round start snaps it home; `C` sends it home. Holiday skin (`H` or `?theme=holiday`): "Gremlins of Christmas", same sim.
+- **PJ-1f** Warm-up lobby: a banner with an "N bugs joined" counter that bumps per join; a new phone's bug waves with a `👋 name` tag for 4 s; during a round the QR shrinks to a corner tile for latecomers; key `1` is labelled *Practice* and shows "PRACTICE ROUND · THE GUARDIAN IS GUESSING".
+- **PJ-1g** Thought bubble under the Guardian: Decision shows its top 3 available moves with odds and a mood (sure ≥ 70%, leaning, torn < 45%); Rules shows the rule's pick; Random shows the roll; fallback says Decision is offline and names the rule's pick. Read from state the projector already gets.
+- **PJ-1h** Highlight reel: the projector records what it draws at 10 fps (≤ ~5 min) and, at round end, plays a ~5 s replay of the best moment (closest call, biggest heist or Guardian combo) before the results card, which adds MVP / heist / close-call / combo tiles. `Enter` skips it. Presentation only.
+- **PJ-1i** The HUD scales with the window (`--k = max(0.5, min(w/1920, h/1080))`), so the arena stays clear of the panels from 1280×720 to 4K.
 - **PJ-2** Positions are interpolated between patches for smooth 60 fps.
 - **PJ-3** HUD (HTML overlay, high contrast, ≥ 28 px body text at 1080p):
   - Round, brain, option set, timer, tokens kept %.
@@ -360,11 +365,14 @@ interface BrainResult {
 | `1`/`2`/`3` | Start Random / Rules / Decision | `S` | Stop round |
 | `O` | Toggle force offline | `L` | Lock/unlock room |
 | `J` | Toggle open join (room code) | `B` | Raise event budget +1,000 |
-| `A` / `X` | Approve / reject coach proposal | `V` | Replay view (§8.4) |
-| `R` | Reset session | `P` | Show/hide panel |
+| `A` / `X` | Approve / reject coach proposal | `V` | Replay view (§8.4, not built yet) |
+| `R` `R` | Reset session (two presses within 2 s) | `P` | Show/hide panel |
 | `M` | Sound on/off (remembered) | `C` | Camera home (stops the lobby orbit) |
 | `H` | Holiday skin on/off (also `?theme=holiday`) | | |
-| `[` / `]` | Bot target −5 / +5 (SOLO-1) | | |
+| `[` / `]` | Bot target −5 / +5 (SOLO-1) | `Q` | Show/hide the QR |
+| `Enter` / `Esc` | Close results + coach card; `Enter` also skips the highlight reel | | |
+
+`C`, `H` and mouse-drag orbit work for any viewer (draw only). The rest are presenter only.
 
 - **PJ-5** Without a presenter key, the projector page is a read-only spectator view.
 
@@ -378,6 +386,7 @@ After a Decision round, the presenter can open a replay of 3 key moments from th
 - **PH-2** Join: open the QR link → auto-join with the token → show name + shape + color → play. No typing.
 - **PH-3** Left: virtual joystick (touch + mouse). Right: big "BYTE" dash button with cooldown ring. "PING" button to find yourself on the big screen.
 - **PH-4** Shows: name, shape/color swatch, reroll (lobby), status (alive / zapped countdown / carrying / channeling %), score, round phase, "near rack 2" hint.
+- **PH-4b** One-glance state card: `WARM-UP` → `GO GRAB` (arrow to the nearest open rack) → `GRABBING` (progress ring) → `RUN HOME` (arrow to the exit) → `ZAPPED n` / `GET READY`. The arrow comes from a read-only `aim` (direction + metres) the server adds to each phone status. **Auto-grab assist:** letting go of the stick within 6 m of an open rack (`ASSIST_RADIUS_M`) walks the bug in until the grab lands. It only changes phone input; the sim's pickup rule is unchanged and the bench never sees it.
 - **PH-5** Mobile hardening: `touch-action: none`, no pinch or double-tap zoom, no pull-to-refresh (`overscroll-behavior: none`), Screen Wake Lock where supported, a "open in your browser" hint when inside an in-app browser.
 - **PH-6** Privacy line on the join screen: "Anonymous. We keep a random bug ID for this session only."
 - **PH-7** Reconnect after drop or app switch with Colyseus reconnection (`allowReconnection`, 30 s). Score and identity survive.
@@ -469,6 +478,8 @@ Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_S
 | OQ-9 | Terms check for publishing benchmark comparisons | Ron, before the article |
 
 ## 17. Changelog
+
+**v0.6** (demo polish, Dec 13): projector look, warm-up lobby, thought bubble, highlight reel and HUD scaling (PJ-1e..PJ-1i); phone state card, guide arrow and auto-grab assist (PH-4b); optional per-phone 3D view (NET-6b); presenter keys `C`, `H`, `Q`, `Enter`/`Esc` and `R` `R` (PJ-4); Coach approve window `COACH_DECIDE_SECONDS` (CO-5b, cloud deploy uses 0 = wait); the Coach deploys as a second Container App. All draw-only or input-only: sim, brains, balance and the benchmark are unchanged.
 
 **v0.5** (Coach, Phase 6 started early for the Dec 14 demo): Coach moves from the planned .NET service to Python + Agent Framework (Ron, Dec 13) with tools, a guardrail tool, middleware trace and structured output (CO-8); thinking/offline flow (CO-9); scripted model, caps and shared secret (CO-10); approve/reject and versioned option sets wired end to end (CO-5). Decision's client takes the room's option set per call; brains, sim and bench are unchanged (bench still uses v1).
 
