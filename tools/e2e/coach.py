@@ -48,6 +48,10 @@ async def main():
             note(has, "proposal diff shown after a Decision round")
             await proj.screenshot(path=SHOT + "coach-card.png")
             if has:
+                ask = await proj.text_content("#coach .ask")
+                note("Your call" in ask and "keeps the old wording" in ask, f"presenter prompt with countdown: '{ask[:90]}...'")
+                await proj.wait_for_timeout(1500)
+                await proj.screenshot(path=SHOT + "coach-ask.png")
                 await proj.keyboard.press("a")
                 await proj.wait_for_selector("#coach .verdict.ok", timeout=5000)
                 v = await proj.text_content("#coach .verdict")

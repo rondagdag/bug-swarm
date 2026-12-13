@@ -11,7 +11,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { StateView } from "@colyseus/schema";
 import { randomInt } from "node:crypto";
 import {
-  BOT_COLOR, BOT_TARGET_MAX, BUG_COLORS, BUG_SHAPES, OPTION_SET_V1, RACKS, SIM_STEP_MS, randomBugName, starsFor, zoneOf,
+  BOT_COLOR, BOT_TARGET_MAX, BUG_COLORS, BUG_SHAPES, COACH_DECIDE_MS, OPTION_SET_V1, RACKS, SIM_STEP_MS, randomBugName, starsFor, zoneOf,
   type BrainName, type CoachDecisionMsg, type CoachMsg, type CoachProposal, type OptionSet, type PhoneStatus, type PresenterMsg, type RoundResult,
 } from "@bugswarm/shared";
 import { ArenaState, Bug, Guardian, Rack } from "./state.ts";
@@ -89,6 +89,9 @@ export class ArenaRoom extends Room {
   private pendingProposal: { round: number; proposal: CoachProposal } | null = null;
   private lastCoach: CoachMsg | null = null;
   private coachSeq = 0;
+  /** Wall-clock deadline for A/X; past it the current wording is kept (no frozen card on stage). */
+  private proposalDeadline = 0;
+  private proposalTimer: { clear(): void } | null = null;
   private moments = new MomentTracker();
 
   onCreate(options: { role?: string; key?: string }) {
@@ -153,7 +156,7 @@ export class ArenaRoom extends Room {
     client.view.add(this.state);
     this.addAllBugs(client);
     if (auth.role === "presenter") client.send("lobby", this.lobbyInfo());
-    if (this.lastCoach) client.send("coach", this.lastCoach); // a projector reload keeps the coach card
+    if (this.lastCoach) client.send("coach", this.coachForNow()); // a projector reload keeps the coach card
   }
 
   async onDrop(client: Client) {
@@ -382,6 +385,8 @@ export class ArenaRoom extends Room {
   // ---------- rounds (G-16..G-20) ----------
   private startRound(brain: unknown) {
     if (this.state.phase === "playing") return;
+    // Starting a round answers an open proposal: the current wording stays (the card says so).
+    if (this.pendingProposal) this.decideProposal(false, true);
     const name: BrainName = brain === "random" || brain === "rules" || brain === "decision" || brain === "guard" ? brain : "rules";
     const seed = randomInt(2 ** 31);
     startRound(this.world, { seconds: config.roundSeconds, seed });
@@ -423,7 +428,7 @@ export class ArenaRoom extends Room {
     for (const b of this.world.bugs.values()) { b.score = 0; b.roundScore = 0; }
     this.results = [];
     // A new session starts from the original wording.
-    this.optionSet = OPTION_SET_V1; this.optionVersion = 1; this.pendingProposal = null; this.lastCoach = null; this.coachSeq++;
+    this.optionSet = OPTION_SET_V1; this.optionVersion = 1; this.clearProposal(); this.lastCoach = null; this.coachSeq++;
     this.syncState();
   }
 
@@ -519,13 +524,25 @@ export class ArenaRoom extends Room {
 
   private showCoach(msg: CoachMsg) {
     this.lastCoach = msg;
-    this.sendToScreens("coach", msg);
+    this.sendToScreens("coach", this.coachForNow());
+  }
+
+  /** The last coach message with the time left to decide, as of now. */
+  private coachForNow(): CoachMsg {
+    const m = this.lastCoach!;
+    return m.proposal ? { ...m, decideInMs: Math.max(0, this.proposalDeadline - Date.now()) } : m;
+  }
+
+  private clearProposal() {
+    this.pendingProposal = null;
+    this.proposalTimer?.clear();
+    this.proposalTimer = null;
   }
 
   /** CO-1: once per round end, never blocking the loop. A late answer for an older round is dropped. */
   private async reviewRound(result: RoundResult) {
     const seq = ++this.coachSeq;
-    this.pendingProposal = null;
+    this.clearProposal();
     if (!config.coachUrl) return this.showCoach({ round: result.round, text: offlineSummary(result, "Coach not configured"), source: "offline", proposal: null });
     this.showCoach({ round: result.round, text: "The Coach agent is reviewing the round...", source: "thinking", proposal: null });
     let msg: CoachMsg;
@@ -539,23 +556,27 @@ export class ArenaRoom extends Room {
       msg = { round: result.round, text: offlineSummary(result), source: "offline", proposal: null };
     }
     if (seq !== this.coachSeq) return;
-    if (msg.proposal) this.pendingProposal = { round: result.round, proposal: msg.proposal };
+    if (msg.proposal) {
+      this.pendingProposal = { round: result.round, proposal: msg.proposal };
+      this.proposalDeadline = Date.now() + COACH_DECIDE_MS;
+      this.proposalTimer = this.clock.setTimeout(() => this.decideProposal(false, true), COACH_DECIDE_MS);
+    }
     this.showCoach(msg);
   }
 
   /** CO-5: A approves (new option set from the next round on), X rejects. Both are logged. */
-  private decideProposal(approved: boolean) {
+  private decideProposal(approved: boolean, auto = false) {
     const p = this.pendingProposal;
     if (!p) return;
-    this.pendingProposal = null;
+    this.clearProposal();
     if (approved) {
       this.optionVersion++;
       this.optionSet = applyProposal(this.optionSet, p.proposal, this.optionVersion);
     }
     if (this.lastCoach) this.lastCoach = { ...this.lastCoach, proposal: null };
-    const msg: CoachDecisionMsg = { approved, optionSet: this.optionSet.id, round: p.round };
+    const msg: CoachDecisionMsg = { approved, optionSet: this.optionSet.id, round: p.round, ...(auto ? { auto } : {}) };
     this.sendToScreens("coachDecision", msg);
-    console.info(`coach: proposal from round ${p.round} ${approved ? `approved -> ${this.optionSet.id}` : "rejected"}`);
+    console.info(`coach: proposal from round ${p.round} ${approved ? `approved -> ${this.optionSet.id}` : auto ? "timed out, kept" : "rejected"}`);
     void this.logDecision({ at: new Date().toISOString(), room: this.roomId, ...msg, proposal: p.proposal });
   }
 

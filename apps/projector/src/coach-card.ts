@@ -5,7 +5,7 @@
  * All server text goes in through textContent.
  */
 import type { Room } from "@colyseus/sdk";
-import type { CoachDecisionMsg, CoachMsg } from "@bugswarm/shared";
+import { COACH_DECIDE_MS, type CoachDecisionMsg, type CoachMsg } from "@bugswarm/shared";
 
 export type DiffPart = { text: string; kind: "same" | "add" | "del" };
 
@@ -51,10 +51,19 @@ const CSS = `
 #coach .del { color: #fca5a5; text-decoration: line-through; }
 #coach .add { color: #111; background: #86efac; border-radius: 4px; padding: 0 3px; }
 #coach .why { color: var(--quiet); font-size: calc(17px * var(--k, 1)); margin-top: 8px; }
-#coach .keys { margin-top: 10px; font-size: calc(18px * var(--k, 1)); }
-#coach .keys kbd { border: 1px solid #52525b; border-radius: 5px; padding: 0 6px; margin-right: 4px; }
-#coach .verdict { margin-top: 12px; font-weight: 700; }
-#coach .verdict.ok { color: #86efac; } #coach .verdict.no { color: var(--quiet); }
+#coach.asking { border-color: var(--warn); animation: coachpulse 1.4s ease-in-out infinite; }
+@keyframes coachpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(230, 159, 0, 0.0); } 50% { box-shadow: 0 0 calc(28px * var(--k, 1)) calc(4px * var(--k, 1)) rgba(230, 159, 0, 0.55); } }
+#coach .ask { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: var(--warn); color: #111; font-weight: 700; font-size: calc(22px * var(--k, 1)); }
+#coach .ask .row { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-top: 6px; font-size: calc(21px * var(--k, 1)); }
+#coach .ask kbd { display: inline-block; min-width: 1.3em; text-align: center; background: #111; color: #fff; border-radius: 6px; padding: 0 8px; margin-right: 6px; }
+#coach .ask .left { font-weight: 400; font-size: calc(17px * var(--k, 1)); margin-top: 6px; }
+#coach .ask .bar { height: 5px; background: rgba(0,0,0,0.25); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+#coach .ask .bar i { display: block; height: 100%; background: #111; transition: width 0.25s linear; }
+#coach .verdict { margin-top: 14px; padding: 10px 14px; border-radius: 10px; font-weight: 700; font-size: calc(22px * var(--k, 1)); }
+#coach .verdict.ok { color: #111; background: #86efac; } #coach .verdict.no { color: var(--ink); background: #27272a; }
+#coach .verdict small { display: block; font-weight: 400; font-size: calc(17px * var(--k, 1)); margin-top: 2px; }
+#coach .next { margin-top: 12px; color: var(--quiet); font-size: calc(17px * var(--k, 1)); }
+#coach .next kbd { border: 1px solid #52525b; border-radius: 5px; padding: 0 6px; margin: 0 2px; color: var(--ink); }
 #coach .dots::after { content: ""; animation: coachdots 1.2s steps(4) infinite; }
 @keyframes coachdots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 `;
@@ -81,11 +90,15 @@ export function mountCoachCard(room: Room, host: HTMLElement, presenter: boolean
   host.append(card);
 
   let current: CoachMsg | null = null;
+  let deadline = 0; // local clock: when the server keeps the current wording on its own
+  let ticker = 0;
 
   const render = (m: CoachMsg, verdict?: CoachDecisionMsg) => {
     current = m;
+    clearInterval(ticker);
     card.replaceChildren();
     card.classList.toggle("live", m.source !== "offline");
+    card.classList.toggle("asking", !!m.proposal);
     const head = el("div", "head");
     head.append(el("b", "", "Coach"), el("span", "", m.source === "offline" ? "local summary" : "Microsoft Agent Framework"));
     const src = m.source === "coach" ? [m.model, m.ms != null ? `${(m.ms / 1000).toFixed(1)} s` : ""].filter(Boolean).join(" · ")
@@ -116,16 +129,43 @@ export function mountCoachCard(room: Room, host: HTMLElement, presenter: boolean
       }
       diff.append(line);
       if (p.why) diff.append(el("div", "why", p.why));
-      if (presenter) {
-        const keys = el("div", "keys");
-        keys.append(el("kbd", "", "A"), document.createTextNode(" approve   "), el("kbd", "", "X"), document.createTextNode(" reject"));
-        diff.append(keys);
-      }
       card.append(diff);
+
+      // The one thing the room waits on: say who decides, how, and what happens if nobody does.
+      const ask = el("div", "ask", presenter ? "Your call, presenter: use the Coach's wording?" : "Waiting for the presenter to decide...");
+      if (presenter) {
+        const row = el("div", "row");
+        const yes = el("span"); yes.append(el("kbd", "", "A"), document.createTextNode("Yes, Decision uses it next round"));
+        const no = el("span"); no.append(el("kbd", "", "X"), document.createTextNode("No, keep the old wording"));
+        row.append(yes, no);
+        ask.append(row);
+      }
+      const left = el("div", "left");
+      const bar = el("div", "bar"), fill = el("i");
+      bar.append(fill);
+      ask.append(left, bar);
+      card.append(ask);
+      deadline = performance.now() + (m.decideInMs ?? COACH_DECIDE_MS);
+      const tick = () => {
+        const ms = Math.max(0, deadline - performance.now());
+        left.textContent = `No answer in ${Math.ceil(ms / 1000)} s keeps the old wording. Starting a round does too.`;
+        fill.style.width = `${(100 * ms) / COACH_DECIDE_MS}%`;
+      };
+      tick();
+      ticker = window.setInterval(tick, 250);
     }
     if (verdict) {
-      card.append(el("div", verdict.approved ? "verdict ok" : "verdict no",
-        verdict.approved ? `Approved: Decision uses option set ${verdict.optionSet} from the next round.` : "Rejected: the wording stays as it is."));
+      const v = el("div", verdict.approved ? "verdict ok" : "verdict no",
+        verdict.approved ? `Approved ✓ New wording is live: option set ${verdict.optionSet}` : verdict.auto ? "No answer, so the old wording stays." : "Rejected ✗ The old wording stays.");
+      v.append(el("small", "", verdict.approved ? "Press 3 to play Decision with it and compare." : "Decision keeps playing as before."));
+      card.append(v);
+    }
+    // Never leave the stage guessing what comes next.
+    if (presenter && m.source !== "thinking" && !m.proposal) {
+      const next = el("div", "next", "Next round: ");
+      next.append(el("kbd", "", "1"), document.createTextNode(" Random  "), el("kbd", "", "2"), document.createTextNode(" Rules  "),
+        el("kbd", "", "3"), document.createTextNode(" Decision  ·  "), el("kbd", "", "Enter"), document.createTextNode(" close"));
+      card.append(next);
     }
     card.style.display = "block";
   };
