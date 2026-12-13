@@ -4,7 +4,8 @@
  * Roles:
  *  - presenter: creates the room with the presenter key; sends presenter commands.
  *  - spectator: read-only big-screen view (no key).
- *  - bug: a phone. Joins by room ID with a signed join token; never receives world state.
+ *  - bug: a phone. Joins by room ID with a signed join token. Gets no world state, unless the player turns on
+ *    the optional 3D view (#68): then only its own bug, the Guardian, the racks and the bugs near it (near.ts).
  */
 import { Room, ServerError, type Client } from "colyseus";
 import { appendFile, mkdir } from "node:fs/promises";
@@ -15,6 +16,7 @@ import {
   type BrainName, type CoachDecisionMsg, type CoachMsg, type CoachProposal, type OptionSet, type PhoneStatus, type PresenterMsg, type RoundResult,
 } from "@bugswarm/shared";
 import { ArenaState, Bug, Guardian, Rack } from "./state.ts";
+import { pickNear, viewDiff } from "./near.ts";
 import { config } from "../config.ts";
 import { joinToken, randomRoomCode, RateLimiter, safeEqual, sanitizeInput, verifyJoinToken } from "../security.ts";
 import {
@@ -40,6 +42,7 @@ interface BugMeta { limiter: RateLimiter; rerolls: number; pingReadyAt: number; 
 
 const INPUT_PER_SECOND = 20;
 const STATUS_HZ = 5;
+const NEAR_HZ = 4; // phone 3D view (#68): how often each 3D phone's nearby set is re-picked
 const PING_MS = 1500;
 const PING_COOLDOWN_MS = 5000;
 const MAX_REROLLS = 5;
@@ -93,6 +96,8 @@ export class ArenaRoom extends Room {
   private proposalDeadline = 0;
   private proposalTimer: { clear(): void } | null = null;
   private moments = new MomentTracker();
+  /** Phones with the 3D view on (#68): the bug ids each one sees now. */
+  private near3d = new Map<string, Set<string>>();
 
   onCreate(options: { role?: string; key?: string }) {
     // Only the presenter can create a room (NET-1).
@@ -116,12 +121,14 @@ export class ArenaRoom extends Room {
     this.rebalanceBots();
     this.setSimulationInterval((dt) => this.tick(dt), SIM_STEP_MS);
     this.clock.setInterval(() => this.sendStatus(), 1000 / STATUS_HZ);
+    this.clock.setInterval(() => this.updateNear(), 1000 / NEAR_HZ);
     this.clock.setInterval(() => this.brainTick(), config.brainTickMs);
 
     this.onMessage("input", (client, msg) => this.onInput(client, msg));
     this.onMessage("reroll", (client) => this.onReroll(client));
     this.onMessage("ping", (client) => this.onPing(client));
     this.onMessage("rally", (client) => this.onRally(client));
+    this.onMessage("view3d", (client, msg) => this.onView3d(client, !!(msg as { on?: unknown } | null)?.on));
     this.onMessage("presenter", (client, msg) => this.onPresenter(client, msg as PresenterMsg));
     this.onMessage("*", () => { /* ignore unknown messages */ });
   }
@@ -210,7 +217,7 @@ export class ArenaRoom extends Room {
     const bug = new Bug({ name: this.freshName(), xd: Math.round(sim.x * 10), zd: Math.round(sim.z * 10), alive: sim.alive, carrying: false, channelPct: 0, respawnAt: sim.respawnAt, score: 0, pingUntil: 0 });
     this.applyIdentity(bug, identity);
     this.state.bugs.set(client.sessionId, bug);
-    for (const viewer of this.clients) if (viewer.view && viewer !== client) viewer.view.add(bug);
+    for (const viewer of this.clients) if (viewer.view && viewer !== client && !this.near3d.has(viewer.sessionId)) viewer.view.add(bug);
     this.state.nBugs = this.state.bugs.size;
     this.meta.set(client.sessionId, { limiter: new RateLimiter(INPUT_PER_SECOND, this.world.now), rerolls: 0, pingReadyAt: 0, identity, rallyReadyAt: 0 });
     this.closeCalls.add(client.sessionId);
@@ -242,7 +249,7 @@ export class ArenaRoom extends Room {
       xd: Math.round(sim.x * 10), zd: Math.round(sim.z * 10), alive: sim.alive, carrying: false, channelPct: 0, respawnAt: sim.respawnAt, score: 0, pingUntil: 0,
     });
     this.state.bugs.set(id, bug);
-    for (const viewer of this.clients) viewer.view?.add(bug);
+    for (const viewer of this.clients) if (!this.near3d.has(viewer.sessionId)) viewer.view?.add(bug);
     this.bots.set(id, greedy); // rebalanceBots hands out the mix
     this.state.nBugs = this.state.bugs.size;
   }
@@ -334,9 +341,43 @@ export class ArenaRoom extends Room {
     this.bots.delete(id);
     this.botMemory.delete(id);
     this.rallies.delete(id);
+    this.near3d.delete(id);
+    for (const seen of this.near3d.values()) seen.delete(id); // the schema drops it from every view itself
     this.state.nBugs = this.state.bugs.size;
     this.state.nBots = this.bots.size;
     if (wasHuman) this.rebalanceBots(); // a bot takes the seat back
+  }
+
+  // ---------- phone 3D view (#68) ----------
+  /** A phone turns its 3D view on or off. Off (the default) means no world state at all, as before. */
+  private onView3d(client: Client, on: boolean) {
+    if (!this.meta.has(client.sessionId)) return; // humans' phones only
+    const seen = this.near3d.get(client.sessionId);
+    if (on === !!seen) return;
+    if (on) {
+      if (!client.view) { client.view = new StateView(); client.view.add(this.state); }
+      this.near3d.set(client.sessionId, new Set());
+      this.updateNear(client);
+    } else {
+      for (const id of seen!) { const b = this.state.bugs.get(id); if (b) client.view?.remove(b); }
+      this.near3d.delete(client.sessionId);
+    }
+  }
+
+  /** Re-picks the bugs each 3D phone sees: its own, plus the nearest ones (near.ts). */
+  private updateNear(only?: Client) {
+    if (!this.near3d.size) return;
+    const spots = [...this.world.bugs].map(([id, b]) => ({ id, x: b.x, z: b.z }));
+    for (const client of only ? [only] : this.clients) {
+      const seen = this.near3d.get(client.sessionId);
+      const me = this.world.bugs.get(client.sessionId);
+      if (!seen || !me || !client.view) continue;
+      const next = pickNear({ id: client.sessionId, x: me.x, z: me.z }, spots, seen);
+      const { add, remove } = viewDiff(seen, next);
+      for (const id of add) { const b = this.state.bugs.get(id); if (b) client.view.add(b); }
+      for (const id of remove) { const b = this.state.bugs.get(id); if (b) client.view.remove(b); }
+      this.near3d.set(client.sessionId, next);
+    }
   }
 
   private onInput(client: Client, msg: unknown) {

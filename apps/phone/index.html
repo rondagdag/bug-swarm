@@ -82,6 +82,58 @@
       .steps { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; font-size: 13px; }
       .steps span { background: rgba(0,0,0,0.35); border-radius: 8px; padding: 2px 7px; white-space: nowrap; }
       #sPlay.zapped #stick { opacity: 0.4; }
+      /* Optional 3D view (#68): off by default; the 3D button turns it on. The card shrinks to make room. */
+      /* A big, obvious toggle: it was easy to miss as a small button. */
+      #v3d { margin-left: 6px; font-size: 17px; font-weight: 800; padding: 10px 14px; border-radius: 14px; border: 3px solid var(--accent); color: var(--accent);
+        background: rgba(86,180,233,0.12); white-space: nowrap; animation: v3dhint 1.6s ease-in-out 3; }
+      #v3d[aria-pressed="true"] { background: var(--accent); color: #111; animation: none; }
+      @keyframes v3dhint { 50% { box-shadow: 0 0 0 6px rgba(86,180,233,0.35); } }
+      @media (prefers-reduced-motion: reduce) { #v3d { animation: none; } }
+      #rotate { display: none; align-self: center; margin: -46px 0 14px; position: relative; padding: 6px 12px; border-radius: 999px; font-size: 14px; font-weight: 700;
+        background: rgba(11,13,18,0.8); color: #fff; pointer-events: none; }
+      #view3d { display: none; width: 100%; flex: 1.25; min-height: 0; margin-top: 10px; border-radius: 16px; background: #0b0d12; touch-action: none; }
+      #fps { display: none; align-self: flex-end; margin: -20px 10px 4px 0; height: 16px; font-size: 11px; color: var(--quiet); pointer-events: none; position: relative; }
+      body.v3d #view3d { display: block; }
+      body.v3d #fps { display: block; }
+      body.v3d #card { min-height: 0; padding: 8px 12px; }
+      body.v3d #cWord { font-size: 26px; }
+      body.v3d #cSub { font-size: 14px; margin-top: 2px; }
+      body.v3d #cSub small, body.v3d .steps { display: none; }
+      body.v3d #arrow, body.v3d #ring { width: 56px; height: 56px; }
+      body.v3d #cBig { font-size: 40px; }
+      body.v3d #pad { flex: 0.9; }
+      @media (orientation: portrait) { body.v3d #rotate { display: block; } }
+      /* Landscape 3D: the scene fills the screen; name, card, stick and buttons float on top of it. */
+      @media (orientation: landscape) {
+        body.v3d #sPlay { padding: 0; }
+        body.v3d #view3d { position: fixed; inset: 0; width: 100vw; height: 100dvh; margin: 0; border-radius: 0; z-index: 0; }
+        body.v3d #head, body.v3d #info, body.v3d #card, body.v3d #pad, body.v3d #banner, body.v3d #fps { position: fixed; z-index: 2; margin: 0; }
+        body.v3d #head { top: max(8px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); gap: 8px; pointer-events: none; }
+        body.v3d #head button { pointer-events: auto; }
+        body.v3d #swatch { width: 32px; height: 32px; font-size: 20px; }
+        body.v3d #name { font-size: 15px; text-shadow: 0 1px 4px #000; }
+        body.v3d #status { display: none; }
+        body.v3d #score { font-size: 24px; text-shadow: 0 1px 4px #000; }
+        body.v3d #v3d { font-size: 14px; padding: 6px 10px; }
+        body.v3d #info { top: calc(max(8px, env(safe-area-inset-top)) + 40px); left: max(12px, env(safe-area-inset-left)); flex-direction: column; gap: 2px; font-size: 13px; text-shadow: 0 1px 4px #000; }
+        body.v3d #card { top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(40vw, 340px); padding: 6px 10px; gap: 8px; opacity: 0.9; }
+        body.v3d #cWord { font-size: 20px; }
+        body.v3d #cSub { font-size: 12px; }
+        body.v3d #arrow, body.v3d #ring { width: 40px; height: 40px; }
+        body.v3d #cBig { font-size: 30px; min-width: 40px; }
+        body.v3d #pad { left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom));
+          height: 52vh; justify-content: space-between; pointer-events: none; }
+        body.v3d #stick { pointer-events: auto; flex: none; width: min(42vw, 340px); background: rgba(23,25,31,0.3); border-color: rgba(255,255,255,0.22); }
+        body.v3d #actions { pointer-events: auto; flex: none; width: min(24vw, 190px); gap: 8px; }
+        body.v3d #dash { background: rgba(31,41,55,0.75); }
+        body.v3d #ping, body.v3d #reroll, body.v3d #rally { flex: 0 0 auto; padding: 6px; font-size: 13px; background: rgba(23,25,31,0.75); }
+        body.v3d #banner { top: 56px; left: 50%; transform: translateX(-50%); }
+        body.v3d #fps { bottom: 4px; left: 50%; transform: translateX(-50%); }
+        /* Carry / zap glow as a frame over the scene (the page background is hidden behind the canvas). */
+        body.v3d #sPlay.carry::after, body.v3d #sPlay.zapped::after { content: ""; position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+        body.v3d #sPlay.carry::after { box-shadow: inset 0 0 0 6px #f0e442, inset 0 0 60px rgba(240,228,66,0.35); }
+        body.v3d #sPlay.zapped::after { box-shadow: inset 0 0 0 6px #d55e00; background: rgba(42,18,8,0.35); }
+      }
       #banner { display: none; padding: 8px 12px; border-radius: 10px; background: var(--warn); color: #111; font-weight: 700; margin-top: 10px; text-align: center; }
     </style>
   </head>
@@ -104,6 +156,7 @@
         <div id="swatch" role="img" aria-label="your bug"></div>
         <div><div id="name">…</div><div id="status">connecting…</div></div>
         <div id="score" aria-label="Your score">0</div>
+        <button id="v3d" aria-pressed="false" aria-label="3D view">🎥 3D</button>
       </div>
       <div id="info"><div id="danger"></div><div id="goal"></div></div>
       <div id="card" data-s="wait" role="status" aria-live="polite">
@@ -113,6 +166,9 @@
         <svg id="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="12"/>
           <circle id="ringFill" cx="50" cy="50" r="40" fill="none" stroke="#f0e442" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" transform="rotate(-90 50 50)"/></svg>
       </div>
+      <canvas id="view3d" aria-label="3D view behind your bug"></canvas>
+      <div id="rotate" aria-hidden="true">↻ Turn sideways for full-screen 3D</div>
+      <div id="fps"></div>
       <div id="banner"></div>
       <div id="flash" role="status" aria-live="assertive"></div>
       <div id="pad">

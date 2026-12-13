@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@babylonjs/core": "^9.38.0",
     "@bugswarm/shared": "0.1.0",
     "@colyseus/sdk": "^0.18.10"
   },
