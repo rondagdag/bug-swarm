@@ -2,6 +2,8 @@
 
 One page for stage. Glance, don't read.
 
+Deck: [web version](https://claude.ai/artifact/66uQPG7VtT5Y7ahY57TKmm) (private until shared) · PowerPoint `deck/bug-swarm-talk.pptx` in project files. Slide 14 = backup clip slot.
+
 > **Status (Dec 13, 3:15 PM CT, 15-min talk plan):** ✅ = on `main` today. 🟡 = in an open PR or still being built. Check the 🟡 lines after tonight's merges and dry run.
 
 ## The story in three lines
@@ -67,7 +69,7 @@ Audio starts on your first key press. Press `M` once early to check sound.
 
 ## Before you walk on
 
-**Tonight (dry run):** deploy, then one full run with bots + your phone on cellular.
+**Tonight (dry run):** deploy, then one full run with bots + your phone on cellular. Record the 60 s backup clip for slide 14. Share the web deck so its QR works.
 
 > **Coach on Azure:** `infra/deploy.sh` (PR #69 step 5) also deploys `bug-swarm-coach` (internal, scale-to-zero, managed identity) and wires `COACH_URL` + `COACH_KEY`. Add `COACH_DEPLOYMENT=gpt-4.1-mini` only if that model is deployed in Foundry; without it the Coach runs the scripted model (same agent loop, $0). `COACH_DEPLOY=0` skips it. Not yet tested against live Foundry, so do one real round tonight.
 
