@@ -15,13 +15,15 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import "@babylonjs/core/Rendering/outlineRenderer"; // side effect: enables mesh.renderOutline (spotlight, SOLO-8)
 import { ARENA_HALF, EXIT, RACKS, SPOTLIGHT_MAX_HUMANS } from "@bugswarm/shared";
 import { fitCamera, reservedBoxes, type Framing } from "./framing.ts";
+import { applyHudScale } from "./hud.ts";
 import { createFx } from "./fx.ts";
 import type { Audio } from "./audio.ts";
 import { spread, type Spot } from "./spread.ts";
 import { detectEvent, nearestRack, type BugSnap } from "./fx-events.ts";
+import { thoughtFor, thoughtText, actionWord, type Thought } from "./thought.ts";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
-interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number }
+interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number; hello: number }
 
 export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
@@ -33,9 +35,9 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const camera = new ArcRotateCamera("cam", -Math.PI / 2, 0.62, 60, cameraTarget.clone(), scene);
   camera.inputs.clear();
   // Keep the arena (and the spawn line) out from under the HUD panels at any window size.
-  // CSS pixels throughout, since the panels are sized in CSS pixels.
+  // CSS pixels throughout. The HUD scale is set first, so the panels' rects are final when the fit reads them.
   let framing: Framing;
-  const frame = () => { const w = window.innerWidth, h = window.innerHeight; framing = fitCamera(camera, w, h, reservedBoxes(w, h), cameraTarget); };
+  const frame = () => { const w = window.innerWidth, h = window.innerHeight; applyHudScale(w, h); framing = fitCamera(camera, w, h, reservedBoxes(w, h), cameraTarget); };
   frame();
   new HemisphericLight("sky", new Vector3(0, 1, 0), scene).intensity = 0.75;
   const sun = new DirectionalLight("sun", new Vector3(-0.4, -1, 0.6), scene);
@@ -89,6 +91,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   };
   guardian.material = threatMats.low;
   let guardianLabel: HTMLDivElement | null = null;
+  const bubble = createBubble();
 
   // Shockwave blast ring (G-13).
   const blast = MeshBuilder.CreateTorus("blast", { diameter: 2, thickness: 0.12, tessellation: 64 }, scene);
@@ -179,8 +182,13 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     }
   }
 
+  const HELLO_MS = 4000;
+  let primed = false; // bugs already there when the projector (re)loads don't wave
+  let lastReplay = false; // bugs that reappear going into or out of a replay don't wave either
   function sync(state: any, dtSec: number, nowMs: number) {
     const seen = new Set<string>();
+    const replaySwitch = !!state?.replay || lastReplay;
+    lastReplay = !!state?.replay;
     const playing = state?.phase === "playing";
     let anyCarrier = false;
     const crowd: Spot[] = [];
@@ -210,7 +218,9 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
           // Rally: a ring in the leader's colour under each bot in their squad.
           const squad = MeshBuilder.CreateTorus(`sq-${id}`, { diameter: 1.25, thickness: 0.16, tessellation: 20 }, scene);
           squad.setEnabled(false); squad.isPickable = false;
-          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 }, squad, rallyUntil: bug.rallyUntil ?? 0 };
+          // "That's you!": a phone that joins after the first frame waves for 4 s, so the new player spots their bug.
+          const hello = primed && !bug.bot && !replaySwitch ? nowMs + HELLO_MS : 0;
+          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: hello, hello, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 }, squad, rallyUntil: bug.rallyUntil ?? 0 };
           views.set(id, v);
         }
       }
@@ -268,7 +278,8 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       const base = bug.bot ? 0.75 : 1; // bots: grey and smaller (SOLO-2)
       const s = pulsing ? 1.6 + 0.5 * Math.sin(nowMs / 70) : base;
       v.mesh.scaling.setAll(s);
-      const lit = spotlight && !bug.bot && bug.alive !== false;
+      // The replay's hero (highlights.ts) gets the same outline and name tag.
+      const lit = (spotlight && !bug.bot || !!bug.hero) && bug.alive !== false;
       if (v.mesh.renderOutline !== lit) {
         v.mesh.renderOutline = lit;
         v.mesh.outlineColor = Color3.White();
@@ -276,7 +287,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       }
       if (pulsing || lit) {
         if (!v.label) { v.label = document.createElement("div"); v.label.className = "label"; document.body.appendChild(v.label); }
-        v.label.textContent = v.name;
+        v.label.textContent = nowMs < v.hello ? `👋 ${v.name}` : v.name || "bot";
         v.label.style.color = bug.color;
         const p = project(v.mesh.position);
         v.label.style.left = `${(p.x / engine.getRenderWidth()) * 100}vw`;
@@ -284,6 +295,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       } else if (v.label) { v.label.remove(); v.label = null; }
     });
     spread(crowd, dtSec);
+    if (state?.bugs) primed = true;
     for (const [id, v] of views) if (!seen.has(id)) { v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.halo.dispose(); v.squad.dispose(); v.label?.remove(); views.delete(id); }
 
     const simNow = state?.simNow ?? 0;
@@ -316,8 +328,11 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       // Under the Guardian's feet: above it would collide with the token count of the rack it guards.
       const feet = guardian.position.add(new Vector3(0, -1.3, 0));
       guardianLabel = placeLabel(guardianLabel, playing ? String(g.action).toUpperCase() : null, feet, "#f4f4f5", true);
+      bubble.update(playing ? thoughtFor({ brain: state.brain, brainSource: state.brainSource, scoresKind: state.scoresKind, guardian: g }) : null);
+      if (playing) bubble.place(project(guardian.position.add(new Vector3(0, -1.3, 0))), engine.getRenderWidth(), engine.getRenderHeight());
       if (g.lastShockwaveAt !== lastShock) {
-        if (g.lastShockwaveAt > 0 && lastShock !== -1) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); }
+        // Only between two "playing" frames: switching to or from a replay changes it without a blast.
+        if (g.lastShockwaveAt > 0 && lastShock !== -1 && playing && wasPlaying) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); }
         lastShock = g.lastShockwaveAt;
       }
     }
@@ -348,6 +363,51 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     camera.target.addInPlace(shakeNow);
   }
 
+  /**
+   * The Guardian's thought bubble (thought.ts), under its action tag: the racks sit up-screen of where the
+   * Guardian guards, so this clears their token counts. It flips above the Guardian when the Guardian is low on screen.
+   */
+  function createBubble() {
+    const el = document.createElement("div");
+    el.className = "thought";
+    el.setAttribute("role", "status");
+    el.style.display = "none";
+    document.body.appendChild(el);
+    let key = "", pick = "";
+    return {
+      update(t: Thought | null) {
+        el.style.display = t ? "block" : "none";
+        if (!t) { key = ""; pick = ""; return; }
+        const k = t.head + "|" + t.rows.map((r) => `${r.action}${r.pct}${r.chosen ? "*" : ""}`).join(",");
+        if (k === key) return;
+        key = k;
+        el.dataset.mood = t.mood;
+        const head = document.createElement("div");
+        head.className = "head"; head.textContent = t.head;
+        const rows = t.rows.map((r) => {
+          const row = document.createElement("div");
+          row.className = "row" + (r.chosen ? " chosen" : "");
+          const name = document.createElement("span"); name.className = "name"; name.textContent = r.chosen ? actionWord(r.action) : r.action;
+          const bar = document.createElement("span"); bar.className = "bar"; const fill = document.createElement("i"); fill.style.width = `${r.pct}%`; bar.append(fill);
+          const pct = document.createElement("span"); pct.className = "pct"; pct.textContent = `${r.pct}%`;
+          row.append(name, bar, pct);
+          return row;
+        });
+        el.replaceChildren(head, ...rows);
+        el.setAttribute("aria-label", "Guardian thinks: " + thoughtText(t));
+        // A changed mind gets a little bounce, so the crowd sees the AI switch plans.
+        const now = t.rows.find((r) => r.chosen)?.action ?? t.head;
+        if (pick && now !== pick) { el.classList.remove("flip"); void el.offsetWidth; el.classList.add("flip"); }
+        pick = now;
+      },
+      place(p: Vector3, w: number, h: number) {
+        el.classList.toggle("up", p.y / h > 0.62);
+        el.style.left = `${(p.x / w) * 100}vw`;
+        el.style.top = `${(p.y / h) * 100}vh`;
+      },
+    };
+  }
+
   return {
     /** For the ?debug e2e hook: screen position of a ground point, and the current framing. */
     debug: {
@@ -360,7 +420,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
         scene.render();
       });
       let refit = 0; // the fit takes up to ~150 ms, so wait for a window drag to settle
-      window.addEventListener("resize", () => { engine.resize(); clearTimeout(refit); refit = window.setTimeout(() => { frame(); camera.target.addInPlace(shakeNow); }, 150); }); // re-fit resets the target; keep the shake balanced
+      window.addEventListener("resize", () => { engine.resize(); applyHudScale(); clearTimeout(refit); refit = window.setTimeout(() => { frame(); camera.target.addInPlace(shakeNow); }, 150); }); // re-fit resets the target; keep the shake balanced
     },
   };
 }
