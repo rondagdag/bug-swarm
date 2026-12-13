@@ -133,6 +133,19 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   let guardianLabel: HTMLDivElement | null = null;
   const bubble = createBubble();
 
+  // Move call-out: a big "🔧 REBOOT" over the robot each time it switches move (at most every 1.2 s,
+  // except shockwave and firewall, which always shout), so the room learns the colours.
+  const moveEl = document.createElement("div");
+  moveEl.className = "movecall"; moveEl.style.display = "none"; document.body.appendChild(moveEl);
+  let lastMove = "", lastCall = -1e9, hideCall = 0;
+  function callMove(a: string, now: number, always = false) {
+    if (!always && now - lastCall < 1200) return;
+    lastCall = now;
+    moveEl.textContent = actionTag(a); moveEl.style.color = actionColor(a); moveEl.style.borderColor = actionColor(a);
+    moveEl.style.display = "block"; moveEl.classList.remove("go"); void moveEl.offsetWidth; moveEl.classList.add("go");
+    clearTimeout(hideCall); hideCall = window.setTimeout(() => { moveEl.style.display = "none"; }, 1400);
+  }
+
   // Shockwave blast ring (G-13).
   const blast = MeshBuilder.CreateTorus("blast", { diameter: 2, thickness: 0.12, tessellation: 64 }, scene);
   const blastMat = mat("blast", "#F0E442", 1);
@@ -407,15 +420,20 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     const g = state?.guardian;
     if (g) {
       robot.update({ playing, action: String(g.action), threat: String(g.threat), x: g.xd / 10, z: g.zd / 10, zapRadius: g.zapRadius || 0,
+        shockRadius: g.shockwaveRadius || 0, shockReady: (state?.simNow ?? 0) >= (g.shockwaveReadyAt ?? 0),
         racks: racks.map((rk) => ({ locked: rk.locked, frac: rk.frac })) }, nowMs, dtSec);
       // Under the Guardian's feet (the robot stands on the ground): above it would collide with the token count of the rack it guards.
       const feet = guardian.position.clone();
       guardianLabel = placeLabel(guardianLabel, playing ? actionTag(String(g.action)) : null, feet, actionColor(String(g.action)), true);
+      if (playing && wasPlaying && String(g.action) !== lastMove) callMove(String(g.action), nowMs, g.action === "firewall");
+      lastMove = playing ? String(g.action) : "";
+      if (moveEl.style.display !== "none") { const p = project(guardian.position.add(new Vector3(0, 7, 0))); moveEl.style.left = `${(p.x / engine.getRenderWidth()) * 100}vw`; moveEl.style.top = `${(p.y / engine.getRenderHeight()) * 100}vh`; }
       bubble.update(playing ? thoughtFor({ brain: state.brain, brainSource: state.brainSource, scoresKind: state.scoresKind, guardian: g }) : null);
       if (playing) bubble.place(project(feet), engine.getRenderWidth(), engine.getRenderHeight());
       if (g.lastShockwaveAt !== lastShock) {
         // Only between two "playing" frames: switching to or from a replay changes it without a blast.
-        if (g.lastShockwaveAt > 0 && lastShock !== -1 && playing && wasPlaying) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); robot.blast(nowMs); }
+        if (g.lastShockwaveAt > 0 && lastShock !== -1 && playing && wasPlaying) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(1.1); audio?.play("shockwave"); robot.blast(nowMs, blastRadius);
+          fx.burst(guardian.position.add(new Vector3(0, 2, 0)), "gold", 24, 10); callMove("shockwave", nowMs, true); }
         lastShock = g.lastShockwaveAt;
       }
     }

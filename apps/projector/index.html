@@ -32,6 +32,11 @@
       .label.tag { transform: translate(-50%, -120%); font-size: calc(18px * var(--k)); padding: calc(2px * var(--k)) calc(8px * var(--k)); }
       .label.tag.below { transform: translate(-50%, 25%); }
       .label.tag.pct { font-size: calc(14px * var(--k)); padding: calc(1px * var(--k)) calc(6px * var(--k)); background: rgba(0,0,0,0.55); }
+      /* Guardian move call-out (scene.ts callMove): big, in the move's colour, over the robot for ~1.4 s. */
+      .movecall { position: fixed; z-index: 1; transform: translate(-50%, -100%); font-size: calc(40px * var(--k)); font-weight: 900; padding: calc(4px * var(--k)) calc(16px * var(--k)); border-radius: calc(12px * var(--k)); border: calc(3px * var(--k)) solid; background: rgba(0,0,0,0.8); white-space: nowrap; pointer-events: none; }
+      .movecall.go { animation: movecall 1.4s ease-out forwards; }
+      @keyframes movecall { 0% { opacity: 0; transform: translate(-50%, -100%) scale(0.6); } 12% { opacity: 1; transform: translate(-50%, -100%) scale(1.12); } 22% { transform: translate(-50%, -100%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -130%) scale(1); } }
+      @media (prefers-reduced-motion: reduce) { .movecall.go { animation: none; } }
       /* Game-feel pops (fx.ts): rise and fade over a world point. Under the HUD panels, like labels. */
       .pop { position: fixed; z-index: 1; transform: translate(-50%, -50%); font-size: calc(30px * var(--k)); font-weight: 900; white-space: nowrap; pointer-events: none;
         text-shadow: 0 2px 0 #000, 0 0 12px rgba(0,0,0,0.9); animation: pop 1.1s ease-out forwards; }

@@ -25,6 +25,8 @@ export interface RackView { locked: boolean; frac: number }
 
 export interface RobotInput {
   playing: boolean; action: string; threat: string; x: number; z: number; zapRadius: number;
+  /** True shockwave radius (BAL-3) and whether it is off cooldown, so its reach is drawn while it is charged. */
+  shockRadius: number; shockReady: boolean;
   racks: RackView[];
 }
 
@@ -33,8 +35,8 @@ export interface Robot {
   /** Where the Guardian stands now (eased), for labels and the blast ring. */
   position: Vector3;
   update(inp: RobotInput, nowMs: number, dt: number): void;
-  /** Shockwave just fired: crouch and pop. */
-  blast(nowMs: number): void;
+  /** Shockwave just fired: crouch, flash and blast out to `radius` (the real one). */
+  blast(nowMs: number, radius: number): void;
   setHoliday(on: boolean): void;
 }
 
@@ -42,7 +44,7 @@ export function createRobot(scene: Scene): Robot {
   const model = buildGuardian(scene);
   const { root, body, head, armL, armR, glow, bulb, steel } = model;
   root.position.set(0, 0, 4);
-  root.scaling.setAll(1.3); // a boss should look like one
+  root.scaling.setAll(1.45); // a boss should look like one
   const steelIdle = steel.diffuseColor.clone(), steelHoliday = Color3.FromHexString("#C8283A");
 
   // Floor ring: the zap range. Always red, because the phones and the how-to say "dodge the red circle".
@@ -51,6 +53,26 @@ export function createRobot(scene: Scene): Robot {
   disc.material = makeMat(scene, "zapDisc", "#D55E00", 0.6, 0.22);
   const edge = MeshBuilder.CreateTorus("zapEdge", { diameter: 2, thickness: 0.12, tessellation: 64 }, scene);
   edge.material = makeMat(scene, "zapEdge", "#D55E00", 0.9);
+
+  // Aura: a thick ring in the move's colour just outside the red zap circle, so the move reads from the back row.
+  const aura = MeshBuilder.CreateTorus("g-aura", { diameter: 2, thickness: 0.34, tessellation: 64 }, scene);
+  const auraMat = makeMat(scene, "g-aura", ACTION_COLOR.guard, 1, 0.9);
+  aura.material = auraMat;
+
+  // 💥 shockwave: while charged, a dashed yellow ring shows its true reach; on a blast, a flash disc and thick rings.
+  const SHOCK = ACTION_COLOR.shockwave;
+  const charge = MeshBuilder.CreateTorus("g-charge", { diameter: 2, thickness: 0.07, tessellation: 96 }, scene);
+  charge.material = makeMat(scene, "g-charge", SHOCK, 0.9, 0.55);
+  const flash = MeshBuilder.CreateDisc("g-flash", { radius: 1, tessellation: 64 }, scene);
+  flash.rotation.x = Math.PI / 2;
+  const flashMat = makeMat(scene, "g-flash", "#FFF6B0", 1, 0.5);
+  flash.material = flashMat;
+  const waves = [0, 1].map((i) => {
+    const m = MeshBuilder.CreateTorus(`g-wave${i}`, { diameter: 2, thickness: i ? 0.25 : 0.5, tessellation: 96 }, scene);
+    const mm = makeMat(scene, `g-wave${i}`, i ? "#ffffff" : SHOCK, 1, 1); m.material = mm;
+    return { m, mm };
+  });
+  let blastR = 6;
 
   // 🛡 guard: a see-through shield dome over the zap range.
   const dome = MeshBuilder.CreateSphere("g-dome", { diameter: 2, segments: 16, slice: 0.5 }, scene);
@@ -84,7 +106,7 @@ export function createRobot(scene: Scene): Robot {
     return { mesh: w, h: 0 };
   });
 
-  for (const m of [disc, edge, dome, cone, spot, beam]) { m.isPickable = false; m.setEnabled(false); }
+  for (const m of [disc, edge, dome, cone, spot, beam, aura, charge, flash, ...waves.map((w) => w.m)]) { m.isPickable = false; m.setEnabled(false); }
   for (const p of packets) p.setEnabled(false);
 
   const position = root.position;
@@ -160,6 +182,33 @@ export function createRobot(scene: Scene): Robot {
       edge.position.set(position.x, 0.05, position.z); edge.scaling.set(zr, 1, zr);
     }
 
+    aura.setEnabled(ring);
+    if (ring) {
+      aura.position.set(position.x, 0.08, position.z);
+      const ar = zr + 0.9 + 0.15 * Math.sin(now / 150);
+      aura.scaling.set(ar, 1.5, ar);
+      auraMat.diffuseColor.copyFrom(colour); auraMat.emissiveColor.copyFrom(colour);
+    }
+
+    // Shockwave reach: dashed-looking (it spins) yellow ring at the true radius while it's charged.
+    const charged = inp.playing && inp.shockReady && inp.shockRadius > 0 && bt > 1;
+    charge.setEnabled(charged);
+    if (charged) {
+      charge.position.set(position.x, 0.1, position.z);
+      charge.scaling.set(inp.shockRadius, 1, inp.shockRadius);
+      (charge.material as any).alpha = 0.22 + 0.08 * Math.sin(now / 200);
+    }
+    // Blast: flash disc to the full radius, a thick yellow wave and a white one chasing it.
+    const fl = bt < 0.7;
+    flash.setEnabled(fl);
+    if (fl) { flash.position.set(position.x, 0.12, position.z); flash.scaling.setAll(blastR * Math.min(1, bt / 0.15)); flashMat.alpha = 0.55 * (1 - bt / 0.7); }
+    waves.forEach((w, i) => {
+      const t = (bt - i * 0.12) / 0.6;
+      const on = t > 0 && t < 1;
+      w.m.setEnabled(on);
+      if (on) { const r = blastR * Math.min(1, t * 1.6); w.m.position.set(position.x, 0.3, position.z); w.m.scaling.set(r, 2, r); w.mm.alpha = 1 - t; }
+    });
+
     const guarding = a === "guard" && ring;
     dome.setEnabled(guarding);
     if (guarding) {
@@ -205,7 +254,7 @@ export function createRobot(scene: Scene): Robot {
 
   return {
     model, position, update,
-    blast(now) { blastAt = now; },
+    blast(now, radius) { blastAt = now; blastR = radius || 6; },
     setHoliday(on) {
       model.hat.setEnabled(on);
       steel.diffuseColor.copyFrom(on ? steelHoliday : steelIdle);

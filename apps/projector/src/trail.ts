@@ -46,13 +46,14 @@ export function createTrail(scene: Scene): Trail {
 export interface Snow { setEnabled(on: boolean): void; update(dt: number): void }
 
 export function createSnow(scene: Scene, n = 260): Snow {
-  const src = MeshBuilder.CreateBox("snow", { size: 0.16 }, scene) as Mesh;
-  src.material = makeMat(scene, "snow", "#ffffff", 1);
+  // Tiny, faint, pale-blue flakes that melt away above head height: on the floor they looked like bugs.
+  const src = MeshBuilder.CreateBox("snow", { size: 0.07 }, scene) as Mesh;
+  src.material = makeMat(scene, "snow", "#DDEBFF", 0.9, 0.6);
   src.isPickable = false; src.position.y = -50;
-  const H = 22, R = ARENA_HALF + 4;
+  const H = 22, LOW = 4, R = ARENA_HALF + 4;
   const flakes = Array.from({ length: n }, (_, i) => {
     const m = src.createInstance(`snow${i}`); m.isPickable = false;
-    m.position.set((Math.random() * 2 - 1) * R, Math.random() * H, (Math.random() * 2 - 1) * R);
+    m.position.set((Math.random() * 2 - 1) * R, LOW + Math.random() * (H - LOW), (Math.random() * 2 - 1) * R);
     return { m, v: 1.2 + Math.random() * 1.6, ph: Math.random() * 6 };
   });
   let on = false;
@@ -67,7 +68,7 @@ export function createSnow(scene: Scene, n = 260): Snow {
         f.ph += dt;
         f.m.position.x += Math.sin(f.ph) * 0.4 * dt;
         f.m.rotation.y += dt;
-        if (f.m.position.y < 0) { f.m.position.y = H; f.m.position.x = (Math.random() * 2 - 1) * R; f.m.position.z = (Math.random() * 2 - 1) * R; }
+        if (f.m.position.y < LOW) { f.m.position.y = H; f.m.position.x = (Math.random() * 2 - 1) * R; f.m.position.z = (Math.random() * 2 - 1) * R; }
       }
     },
   };

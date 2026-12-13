@@ -41,7 +41,8 @@ Everything is a chunky toy model built in code from Babylon.js shapes (no asset 
 - **Towers** are server cabinets with 20 gold token lights. One light goes dark per 5% stolen, and the small % beside each tower says how full it is.
 - **Bugs** are beetles in their player's colour, with their shape (ball, cube, cone, ring) on their back. Bots are grey and smaller.
 - **Carriers** hold a gold coin over their head and leave a gold trail to the exit. **Zapped** bugs flip onto their back, spark and shrink away until they respawn.
-- **The Guardian** is a robot that acts out its move. Its visor, chest and belt, and its move tag, take the move's colour (`apps/projector/src/actions.ts`). The floor circle is always red: that's its zap range.
+- **The Guardian** is a robot that acts out its move. Its visor, chest and belt, and its move tag, take the move's colour (`apps/projector/src/actions.ts`). The floor circle is always red: that's its zap range. A ring in the move's colour sits just outside it, and a big call-out ("🔧 REBOOT") pops over the robot each time it switches move.
+- **Shockwave reach:** while the shockwave is charged, a faint yellow ring shows how far it really reaches. When it fires: crouch, white flash over the whole radius, thick yellow wave, big shake.
 
 | Move | Colour | What you see |
 |---|---|---|
