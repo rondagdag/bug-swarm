@@ -336,6 +336,7 @@ interface BrainResult {
 - **PJ-1** Babylon.js scene: ground grid, 3 racks (height scales with tokens, labelled "LOCKED" when firewalled), exit port, the Guardian, bugs as small meshes with 8 colors × 4 shapes (32 identities), a token glow on carriers, a channel ring on bugs mid-pickup, and a ring effect on shockwave.
 - **PJ-1b** Game feel (presentation only, read from state diffs, no sim change): a pickup flashes the rack cap and flies a token to the bug, carriers get a big bobbing gold orb and a ground halo, a delivery flies the token into the exit with a burst and "+1 Name", a zap throws sparks and flies a dropped token home. A faint red disc shows the Guardian's zap radius. The camera shakes briefly on shockwaves. The phone turns gold while carrying, with "GOT ONE!", "STOLEN! +1" and "ZAPPED!" flashes and distinct buzz patterns.
 - **PJ-1c** Clarity (presentation only): a lobby how-to panel (story + Grab / Steal / Dodge + the win line) on the projector and the phone; a heist meter under the round stats ("bugs stole X% · need 40%"). Bugs are *drawn* pushed apart when they overlap (capped 2 m from their true spot) so crowds read as crowds; the sim still has no bug-to-bug collision.
+- **PJ-1d** Sound (projector only, synthesized with WebAudio, no asset files): pickup bloop, delivery cha-ching, zap crackle, shockwave boom, firewall lock buzz, round start/win/lose stings, a tick each second in the last 10 s, and a bass pulse that speeds up as time runs out or the bugs near the win line. Per-sound throttles keep a 300-bug crowd readable. `M` mutes. Audio starts on the first key or click (browser autoplay rules).
 - **PJ-2** Positions are interpolated between patches for smooth 60 fps.
 - **PJ-3** HUD (HTML overlay, high contrast, ≥ 28 px body text at 1080p):
   - Round, brain, option set, timer, tokens kept %.
@@ -355,6 +356,7 @@ interface BrainResult {
 | `J` | Toggle open join (room code) | `B` | Raise event budget +1,000 |
 | `A` / `X` | Approve / reject coach proposal | `V` | Replay view (§8.4) |
 | `R` | Reset session | `P` | Show/hide panel |
+| `M` | Sound on/off (remembered) | | |
 | `[` / `]` | Bot target −5 / +5 (SOLO-1) | | |
 
 - **PJ-5** Without a presenter key, the projector page is a read-only spectator view.
