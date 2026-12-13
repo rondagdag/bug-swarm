@@ -22,6 +22,7 @@ import { ARENA_HALF, EXIT, RACKS } from "@bugswarm/shared";
 import { angleTo, buildBeetleKit, buildTower, buildTowerKit, dressBeetle, disposeBeetle, lightsFor, makeMat, setTowerLights, yawFor, type BeetleParts, type Shape } from "../../projector/src/models.ts";
 import { createRobot } from "../../projector/src/robot.ts";
 import { chaseHeading } from "./chase.ts";
+import { outOfTower, towerBlocks } from "./draw.ts";
 
 export interface View3d {
   /** Camera heading (radians, 0 = north/+z, positive turns toward +x). The joystick and arrow use it. */
@@ -33,6 +34,7 @@ export interface View3d {
 
 const FPS_CAP = 30;
 const CAM_BACK = 7, CAM_UP = 6, LOOK_AHEAD = 3.5;
+const CAM_UP_OVER = 10.5, CAM_BACK_OVER = 5.5; // when a tower would hide your bug: look down over it
 const CAM_LIMIT = ARENA_HALF - 0.6; // the camera stays inside the walls, so it never looks through one
 
 export function createView3d(canvas: HTMLCanvasElement, room: { state: any; sessionId: string }, myColor: () => string): View3d {
@@ -75,7 +77,7 @@ export function createView3d(canvas: HTMLCanvasElement, room: { state: any; sess
     const tower = buildTower(scene, kit, r.id, r.x, r.z);
     const cap = MeshBuilder.CreateBox(`${r.id}-cap`, { width: 3.5, depth: 2.3, height: 0.2 }, scene);
     cap.position.set(r.x, 5.4, r.z); cap.material = capMat;
-    return { tower, cap, frac: 1, locked: false };
+    return { tower, cap, frac: 1, locked: false, tokens: -1, bumpAt: -1e9, fade: 1, x: r.x, z: r.z };
   });
 
   const robot = createRobot(scene);
@@ -87,7 +89,8 @@ export function createView3d(canvas: HTMLCanvasElement, room: { state: any; sess
   const mine = MeshBuilder.CreateTorus("mine", { diameter: 1.9, thickness: 0.14, tessellation: 32 }, scene);
   mine.position.y = 0.06;
   const mineMat = makeMat(scene, "mine", "#ffffff", 0.9); mine.material = mineMat;
-  type BugView = { mesh: Mesh; parts: BeetleParts; shape: Shape; coin: Mesh; yaw: number; px: number; pz: number; speed: number };
+  const chMat = makeMat(scene, "channel", "#F0E442", 0.9);
+  type BugView = { mesh: Mesh; parts: BeetleParts; shape: Shape; coin: Mesh; ch: Mesh; yaw: number; px: number; pz: number; speed: number; carrying: boolean; popAt: number };
   const views = new Map<string, BugView>();
 
   let heading = 0, frames = 0, fps = 0, fpsAt = performance.now(), last = performance.now(), lastFrame = 0;
@@ -104,17 +107,23 @@ export function createView3d(canvas: HTMLCanvasElement, room: { state: any; sess
       const shape: Shape = (b.shape as Shape) in beetles.emblem ? (b.shape as Shape) : "sphere";
       let v = views.get(id);
       if (!v || v.shape !== shape) {
-        if (v) { disposeBeetle(v.parts); v.mesh.dispose(); v.coin.dispose(); }
+        if (v) { disposeBeetle(v.parts); v.mesh.dispose(); v.coin.dispose(); v.ch.dispose(); }
         const mesh = beetles.shell.clone(`bug-${id}`)!; mesh.setEnabled(true);
         mesh.position.set(b.xd / 10, 0, b.zd / 10);
         const coin = beetles.coin.clone(`coin-${id}`)!; coin.parent = mesh; coin.position.set(0, 1.5, 0); coin.setEnabled(false);
-        v = { mesh, parts: dressBeetle(beetles, mesh, shape, false), shape, coin, yaw: 0, px: b.xd / 10, pz: b.zd / 10, speed: 0 };
+        // Grab progress: a gold ring that closes in around the bug while it channels at a tower.
+        const ch = MeshBuilder.CreateTorus(`ch-${id}`, { diameter: 2.2, thickness: 0.16, tessellation: 28 }, scene);
+        ch.material = chMat; ch.position.y = 0.08; ch.setEnabled(false);
+        v = { mesh, parts: dressBeetle(beetles, mesh, shape, false), shape, coin, ch, yaw: 0, px: b.xd / 10, pz: b.zd / 10, speed: 0, carrying: !!b.carrying, popAt: -1e9 };
         views.set(id, v);
       }
       v.mesh.material = colorMat(b.color);
       const alive = b.alive !== false;
       v.mesh.setEnabled(alive);
-      const tx = b.xd / 10, tz = b.zd / 10;
+      // No tower collision in the sim (you grab within 1.5 m of the rack's centre, inside the cabinet),
+      // so draw the bug at the tower's face where you can see it (draw.ts). Draw-only.
+      const face = outOfTower(b.xd / 10, b.zd / 10, RACKS);
+      const tx = face ? face.x : b.xd / 10, tz = face ? face.z : b.zd / 10;
       if (Math.hypot(tx - v.mesh.position.x, tz - v.mesh.position.z) > 6) v.mesh.position.set(tx, 0, tz); // respawn: pop, don't slide
       v.mesh.position.x += (tx - v.mesh.position.x) * ease;
       v.mesh.position.z += (tz - v.mesh.position.z) * ease;
@@ -125,11 +134,24 @@ export function createView3d(canvas: HTMLCanvasElement, room: { state: any; sess
       v.mesh.rotation.y = v.yaw;
       const wig = Math.min(1, v.speed / 4) * Math.sin(nowMs / 45 + tx);
       v.parts.legL.rotation.y = 0.35 * wig; v.parts.legR.rotation.y = -0.35 * wig;
+      // Grab ring: wide at 0%, snug at 100%.
+      const chPct = alive && !b.carrying ? (b.channelPct ?? 0) : 0;
+      v.ch.setEnabled(chPct > 0);
+      if (chPct > 0) { const k = 1.15 - 0.55 * (chPct / 100); v.ch.position.x = v.mesh.position.x; v.ch.position.z = v.mesh.position.z; v.ch.scaling.set(k, 1, k); }
+      // Got one: the coin pops up out of the tower and lands over the bug's head, bouncing.
+      if (b.carrying && !v.carrying) v.popAt = nowMs;
+      v.carrying = !!b.carrying;
       v.coin.setEnabled(!!b.carrying && alive);
-      if (b.carrying) v.coin.rotation.y += dt * 4;
+      if (b.carrying) {
+        const t = Math.min(1, (nowMs - v.popAt) / 500);
+        const mineK = id === room.sessionId ? 1.3 : 1;
+        v.coin.position.y = 0.6 + 1.1 * t + 1.2 * Math.sin(Math.PI * t) + 0.12 * Math.sin(nowMs / 160);
+        v.coin.scaling.setAll(mineK * (1 + 0.9 * (1 - t)));
+        v.coin.rotation.y += dt * (4 + 14 * (1 - t));
+      }
       v.mesh.scaling.setAll(id === room.sessionId ? 1.25 : 1);
     });
-    for (const [id, v] of views) if (!seen.has(id)) { disposeBeetle(v.parts); v.mesh.dispose(); v.coin.dispose(); views.delete(id); }
+    for (const [id, v] of views) if (!seen.has(id)) { disposeBeetle(v.parts); v.mesh.dispose(); v.coin.dispose(); v.ch.dispose(); views.delete(id); }
 
     // Chase cam: swings behind your bug as it moves (chase.ts), eased so it never whips around.
     const me = views.get(room.sessionId);
@@ -139,7 +161,19 @@ export function createView3d(canvas: HTMLCanvasElement, room: { state: any; sess
       const fx = Math.sin(heading), fz = Math.cos(heading);
       const p = me.mesh.position;
       const clamp = (v: number) => Math.max(-CAM_LIMIT, Math.min(CAM_LIMIT, v));
-      cam.position.set(clamp(p.x - fx * CAM_BACK), CAM_UP, clamp(p.z - fz * CAM_BACK));
+      // A tower between the camera and your bug (e.g. walking out after a grab): fade it to x-ray
+      // and lift the camera to look down over it, so you always see yourself and what's ahead.
+      const want = { x: clamp(p.x - fx * CAM_BACK), z: clamp(p.z - fz * CAM_BACK) };
+      let blocked = false;
+      for (const t of towers) {
+        const hit = towerBlocks(want, p, t);
+        blocked ||= hit;
+        t.fade += ((hit ? 0.22 : 1) - t.fade) * (1 - Math.exp(-dt * 10));
+        t.tower.cabinet.visibility = t.fade; t.cap.visibility = t.fade;
+      }
+      over += ((blocked ? 1 : 0) - over) * (1 - Math.exp(-dt * 4));
+      const back = CAM_BACK + (CAM_BACK_OVER - CAM_BACK) * over, up = CAM_UP + (CAM_UP_OVER - CAM_UP) * over;
+      cam.position.set(clamp(p.x - fx * back), up, clamp(p.z - fz * back));
       cam.setTarget(new Vector3(p.x + fx * LOOK_AHEAD, 0.6, p.z + fz * LOOK_AHEAD));
       mine.setEnabled(me.mesh.isEnabled());
       mine.position.x = p.x; mine.position.z = p.z;
@@ -154,6 +188,11 @@ export function createView3d(canvas: HTMLCanvasElement, room: { state: any; sess
       setTowerLights(t.tower, r.tokensStart > 0 ? lightsFor(r.tokens / r.tokensStart) : 20);
       t.locked = playing && simNow < r.firewalledUntil;
       t.cap.material = t.locked ? lockedMat : capMat;
+      // A token leaves: the cap jumps, so a steal reads from across the arena.
+      if (t.tokens >= 0 && r.tokens < t.tokens) t.bumpAt = nowMs;
+      t.tokens = r.tokens;
+      const bump = Math.max(0, 1 - (nowMs - t.bumpAt) / 450);
+      t.cap.scaling.set(1 + 0.6 * bump, 1 + 2.5 * bump, 1 + 0.6 * bump);
     });
     const g = st?.guardian;
     if (g) {
@@ -168,6 +207,7 @@ export function createView3d(canvas: HTMLCanvasElement, room: { state: any; sess
     exit.rotation.y += dt * 0.8;
   }
   let lastShock = -1;
+  let over = 0; // 0 = normal chase cam, 1 = lifted over a tower
 
   engine.runRenderLoop(() => {
     const now = performance.now();
