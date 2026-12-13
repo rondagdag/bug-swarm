@@ -15,10 +15,11 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import "@babylonjs/core/Rendering/outlineRenderer"; // side effect: enables mesh.renderOutline (spotlight, SOLO-8)
 import { ARENA_HALF, EXIT, RACKS, SPOTLIGHT_MAX_HUMANS } from "@bugswarm/shared";
 import { createFx } from "./fx.ts";
+import { spread, type Spot } from "./spread.ts";
 import { detectEvent, nearestRack, type BugSnap } from "./fx-events.ts";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
-interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap }
+interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot }
 
 export function createScene(canvas: HTMLCanvasElement) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
@@ -171,6 +172,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     const seen = new Set<string>();
     const playing = state?.phase === "playing";
     let anyCarrier = false;
+    const crowd: Spot[] = [];
     const ease = 1 - Math.exp(-dtSec * 14);
     // Spotlight (SOLO-8): with only a few humans among bots, outline them and keep their names up.
     let humans = 0;
@@ -194,15 +196,18 @@ export function createScene(canvas: HTMLCanvasElement) {
           channel.material = channelMat; channel.setEnabled(false);
           const halo = MeshBuilder.CreateTorus(`halo-${id}`, { diameter: 1.7, thickness: 0.12, tessellation: 24 }, scene);
           halo.material = haloMat; halo.setEnabled(false); halo.isPickable = false;
-          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name };
+          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 } };
           views.set(id, v);
         }
       }
       v.mesh.material = colorMat(bug.color);
       v.name = bug.name;
       const tx = bug.xd / 10, tz = bug.zd / 10;
-      v.mesh.position.x += (tx - v.mesh.position.x) * ease;
-      v.mesh.position.z += (tz - v.mesh.position.z) * ease;
+      // Drawn a little apart from overlapping bugs (spread.ts); the true spot is tx, tz.
+      v.spot.x = tx; v.spot.z = tz; v.spot.r = (bug.bot ? 0.36 : 0.48) * (bug.carrying ? 1.6 : 1); // carriers make room for their halo
+      if (bug.alive !== false) crowd.push(v.spot); else { v.spot.ox = 0; v.spot.oz = 0; }
+      v.mesh.position.x += (tx + v.spot.ox - v.mesh.position.x) * ease;
+      v.mesh.position.z += (tz + v.spot.oz - v.mesh.position.z) * ease;
       v.mesh.rotation.y += dtSec * 1.5;
       // Zapped bugs vanish until they respawn; carriers show a token; a ring fills while grabbing (G-7..G-9).
       v.mesh.setEnabled(bug.alive !== false);
@@ -248,6 +253,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         v.label.style.top = `${(p.y / engine.getRenderHeight()) * 100}vh`;
       } else if (v.label) { v.label.remove(); v.label = null; }
     });
+    spread(crowd, dtSec);
     for (const [id, v] of views) if (!seen.has(id)) { v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.halo.dispose(); v.label?.remove(); views.delete(id); }
 
     const simNow = state?.simNow ?? 0;

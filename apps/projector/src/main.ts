@@ -6,7 +6,7 @@
  */
 import { Client, type Room } from "@colyseus/sdk";
 import QRCode from "qrcode";
-import { ACTIONS, BOT_TARGET_MAX, type Action, type RoundResult } from "@bugswarm/shared";
+import { ACTIONS, BOT_TARGET_MAX, GUARDIAN_WIN_KEEP_PCT, type Action, type RoundResult } from "@bugswarm/shared";
 import { createScene } from "./scene.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -114,11 +114,19 @@ async function main() {
     $("phase").className = "badge" + (state.locked ? " warn" : "");
     const inRound = state.phase === "playing" || state.phase === "ended";
     $("stats").style.display = inRound ? "block" : "none";
+    $("howto").style.display = state.phase === "lobby" ? "block" : "none";
     if (inRound) {
       $("round").textContent = String(state.round);
       $("timer").textContent = String(state.timeLeft ?? 0);
       const kept = state.tokensTotal ? Math.round(((state.tokensTotal - state.tokensStolen) / state.tokensTotal) * 100) : 100;
       $("kept").textContent = `${kept}%`;
+      // Heist meter (G-19): bugs win once they steal more than 100 - GUARDIAN_WIN_KEEP_PCT.
+      const need = 100 - GUARDIAN_WIN_KEEP_PCT, stolen = 100 - kept;
+      ($("heist").querySelector("i") as HTMLElement).style.width = `${Math.min(100, stolen)}%`;
+      ($("heist").querySelector(".line") as HTMLElement).style.left = `${need}%`;
+      $("stolenPct").textContent = `${stolen}%`;
+      $("needPct").textContent = stolen > need ? "BUGS AHEAD!" : `${need}%`;
+      $("heist").classList.toggle("win", stolen > need);
       // Badge = the brain that actually played the last move; amber when Decision fell back (PJ-3),
       // with the reason, so the audience knows the AI didn't just get dumb.
       const chosen = String(state.brain).toUpperCase(), src = String(state.brainSource || state.brain || "").toUpperCase();

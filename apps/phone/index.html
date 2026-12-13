@@ -53,6 +53,14 @@
       #grab { height: 10px; border-radius: 5px; background: #2f3340; margin-top: 8px; overflow: hidden; display: none; }
       #grab i { display: block; height: 100%; width: 0; background: #f0e442; transition: width 0.2s linear; }
       #sPlay.grabbing #grab { display: block; }
+      /* Lobby how-to: the story in one line and three steps. Hidden once a round starts. */
+      #howto { display: none; margin-top: 10px; background: var(--panel); border-radius: 14px; padding: 10px 12px; font-size: 14px; line-height: 1.35; }
+      #howto.on { display: block; }
+      #howto p { margin: 0 0 6px; }
+      #howto ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+      #howto li { display: flex; gap: 8px; align-items: center; }
+      #howto .n { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-weight: 900; color: #111; font-size: 13px; }
+      #howto .goal { color: #f0e442; font-weight: 700; margin-top: 6px; }
       #banner { display: none; padding: 8px 12px; border-radius: 10px; background: var(--warn); color: #111; font-weight: 700; margin-top: 10px; text-align: center; }
     </style>
   </head>
@@ -78,6 +86,15 @@
       </div>
       <div id="info"><div id="danger"></div><div id="goal"></div></div>
       <div id="grab" aria-hidden="true"><i></i></div>
+      <div id="howto">
+        <p>🐞 You're a bug breaking into a data center. 🤖 The Guardian AI defends it.</p>
+        <ol>
+          <li><span class="n" style="background:#56b4e9">1</span><span><b>Grab:</b> stand still at a server rack for 1 s</span></li>
+          <li><span class="n" style="background:#2bffb0">2</span><span><b>Steal:</b> carry the token to the green exit</span></li>
+          <li><span class="n" style="background:#d55e00;color:#fff">3</span><span><b>Dodge:</b> stay out of the Guardian's red circle</span></li>
+        </ol>
+        <div class="goal">Team goal: steal over 40% before time runs out. Find yourself with 📍.</div>
+      </div>
       <div id="banner"></div>
       <div id="flash" role="status" aria-live="assertive"></div>
       <div id="pad">
