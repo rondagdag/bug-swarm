@@ -8,10 +8,11 @@ Source: `tools/latency-test/results-quality-1796012595425.json`, a live quality 
 |---|---|---|
 | OQ-1 Score field | `answers.next_move.probabilities`, a map of action → probability. Also `answers.next_move.confidence` (a single number). Sample: [`docs/decision-response-sample.json`](../decision-response-sample.json) | ✅ Confirmed |
 | Quality gate (≥ 11/15) | **14/15** sensible picks; every scenario gave the same pick 3/3 times | ✅ Pass |
-| OQ-2 p95 latency | Not measured yet. The quality run hints at it: per-scenario p50 163–204 ms, median 172 ms (S01 397 ms, includes the cold first call) | ⏳ Needs `test:latency` runs |
-| OQ-3 2nd question cost | Not measured yet | ⏳ Needs `QUESTIONS=2` run |
+| OQ-2 p95 latency | Home network: **p95 196 ms** raw, **206 ms** at 2 ticks/sec. 1,000/1,000 calls OK | ✅ GO for 500 ms |
+| OQ-3 2nd question cost | **+11 ms at p95** (206 → 217 ms), under the 50 ms bar. But it changes picks (see below) | ✅ Measured; keep it off |
 | OQ-8 Rate limits, pricing | Not recorded yet. One call used 677 input tokens, 1 output token | ⏳ Needs Foundry portal check |
-| `BRAIN_TICK_MS` | Stays at 500 for now. The p50 numbers point there, but the gate is on p95 | ⏳ Fix after the latency runs |
+| `BRAIN_TICK_MS` | **500** (p95 ≤ 400 ms gate). Already the default in `apps/server/src/config.ts` | ✅ Fixed |
+| Azure-region latency | Not run (Cloud Shell `azure-2tps`). Home is already well under the gate | ⏭️ Optional |
 
 ## Response shape (OQ-1)
 
@@ -57,14 +58,46 @@ Quiet moment, few attackers, rack 1 at 15%, plenty of time left. We expected `re
 
 That's a defensible call, not a broken one: `hunt` is "go thin the crowd" and the board is quiet. It's still the interesting case for the article. The model reads "few attackers" as "go hunting" before it reads "rack at 15%" as "repair now". Per the README, we don't tune the wording until the latency runs are in; tuning to pass one scenario is overfitting.
 
-## Still to run (needs the Azure key)
+## Latency (2026-12-12, home network, Ron's Mac)
 
-```bash
-cd tools/latency-test
-LABEL=home-raw npm run test:latency
-LABEL=home-2tps TICK_MS=500 npm run test:latency
-LABEL=home-2tps-2q TICK_MS=500 QUESTIONS=2 npm run test:latency
-LABEL=azure-2tps TICK_MS=500 npm run test:latency   # from Azure Cloud Shell, if possible
+500 measured calls per run after 10 warm-up calls, timeout 3000 ms, concurrency 1. Raw logs and CSVs stay on Ron's machine (the logs include the endpoint URL).
+
+| Run | Pacing | Questions | OK | p50 | p90 | p95 | p99 | max | ≤ 250 ms | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `home-raw` | back to back | 1 | 500/500 | 155 | 174 | **196** | 262 | 539 | 98.4% | GO 500 |
+| `home-2tps` | 500 ms tick | 1 | 500/500 | 157 | 181 | **206** | 287 | 342 | 97.8% | GO 500 |
+| `home-2tps-2q` | 500 ms tick | 2 | 500/500 | 158 | 193 | **217** | 275 | 577 | 97.2% | GO 500 |
+
+p95 against the tick budget (each █ ≈ 20 ms; the timeout is 0.9 × 500 = 450 ms):
+
+```
+home-raw      █████████▊            196 ms
+home-2tps     ██████████▎           206 ms
+home-2tps-2q  ██████████▊           217 ms
+gate (400)    ████████████████████  400 ms
+timeout (450) ██████████████████████▌ 450 ms
 ```
 
-Then fill OQ-2 and OQ-3 above, set `BRAIN_TICK_MS` from the gate table, and play one Decision round on the cloud deploy (Phase 4 DoD).
+The worst single call in 1,500 was 577 ms, so about 0.2–0.4% of calls would miss the 450 ms timeout and fall back to Rules for one tick. The breaker needs 5 in a row, so that's harmless.
+
+### The second question changes the moves (OQ-3)
+
+Asking `threat_level` alongside `next_move` costs only 11 ms at p95. It does change `next_move`, though. Over the same 15 scenarios, 3 flipped to `guard` on every repeat:
+
+| Scenario | 1 question | 2 questions | Expected | Effect |
+|---|---|---|---|---|
+| S02 (55 bugs on the Guardian's rack, shockwave ready) | shockwave | **guard** | shockwave | New miss |
+| S05 (rack 3 under heavy attack, firewall ready) | firewall | **guard** | firewall / guard | Still OK |
+| S11 (rack 2 attacked by 20, shockwave cooling) | firewall | **guard** | guard / firewall | Still OK |
+
+Scored against `expected`: **14/15 with one question, 13/15 with two**. Both pass the gate. Pick totals over 500 calls: `guard` doubles (100 → 201), while `shockwave` (68 → 34) and `firewall` (134 → 67) halve.
+
+Our read: the threat question primes the model toward defending. The threat answer also leans "high" (203 of 500). **Decision: keep `DECISION_ASK_THREAT=false`.** The threat level keeps coming from AI-5c. This is good article material, because a "free" extra question still has a cost.
+
+Two-question raw sample (first call): `threat_level` has the same shape as `next_move` (`choice`, `confidence`, `probabilities`). Usage went to 734 input and 2 output tokens.
+
+## Still open
+
+- **OQ-8** rate limits and pricing: read them off the Foundry deployment page (issue #1).
+- **Phase 4 DoD**: play one Decision round on the cloud deploy. That depends on the Azure deploy (#12).
+- Rerun `home-2tps` at the venue before relying on 500 ms there.
