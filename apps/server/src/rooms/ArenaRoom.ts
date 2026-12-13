@@ -504,6 +504,7 @@ export class ArenaRoom extends Room {
     if (sg.firewallReadyAt !== g.firewallReadyAt) sg.firewallReadyAt = g.firewallReadyAt;
     if (sg.lastShockwaveAt !== g.lastShockwaveAt) sg.lastShockwaveAt = g.lastShockwaveAt;
     if (sg.shockwaveRadius !== w.balance.shockwaveRadius) sg.shockwaveRadius = w.balance.shockwaveRadius;
+    if (sg.zapRadius !== w.balance.zapRadius) sg.zapRadius = w.balance.zapRadius;
     for (const [id, sim] of w.bugs) {
       const bug = st.bugs.get(id);
       if (!bug) continue;

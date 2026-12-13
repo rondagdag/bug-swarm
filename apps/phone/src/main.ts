@@ -67,19 +67,30 @@ function play(room: Room) {
     $("swatch").setAttribute("aria-label", `your bug: ${BUG_COLOR_NAMES[you.color] ?? you.color} ${SHAPE_LABEL[you.shape] ?? you.shape}`);
     if (you.rerollsLeft === 0) ($("reroll") as HTMLButtonElement).disabled = true;
   });
-  room.onMessage("status", (s: PhoneStatus & { now: number }) => { status = s; statusAt = performance.now(); render(); });
+  room.onMessage("status", (s: PhoneStatus & { now: number }) => { status = s; statusAt = performance.now(); feel(s); render(); });
   room.onMessage("*", () => {});
   type RoundEnd = { guardianWon: boolean; keptPct: number; yourTokens: number; stars?: number; at: number };
   // Close call (SOLO-6): a short flash and buzz.
   let flashTimer = 0;
-  room.onMessage("closeCall", (m: { kind: string }) => {
+  const flash = (text: string, kind: "" | "zap" | "win" = "", buzz: number | number[] = 0, ms = 1200) => {
     const el = $("flash");
-    el.textContent = m.kind === "shockwave" ? "DODGED! +1" : "CLOSE CALL! +1";
+    el.textContent = text;
+    el.className = kind;
     el.style.display = "block";
-    navigator.vibrate?.([30, 30, 30]);
+    if (buzz) navigator.vibrate?.(buzz);
     clearTimeout(flashTimer);
-    flashTimer = window.setTimeout(() => { el.style.display = "none"; }, 1200);
-  });
+    flashTimer = window.setTimeout(() => { el.style.display = "none"; }, ms);
+  };
+  room.onMessage("closeCall", (m: { kind: string }) => flash(m.kind === "shockwave" ? "DODGED! +1" : "CLOSE CALL! +1", "", [30, 30, 30]));
+  // Game feel: the phone is where a player looks, so pickups, steals and zaps each get a flash and a buzz pattern.
+  let prev: PhoneStatus | null = null;
+  const feel = (s: PhoneStatus) => {
+    const p = prev; prev = s;
+    if (!p || s.phase !== "playing" || p.phase !== "playing") return;
+    if (p.alive && !s.alive) flash(p.carrying ? "ZAPPED! token dropped" : "ZAPPED!", "zap", 220, 1400);
+    else if (!p.carrying && s.carrying && s.alive) flash("GOT ONE!", "", [40, 30, 90]);
+    else if ((s.roundTokens ?? 0) > (p.roundTokens ?? 0)) flash("STOLEN! +1", "win", [30, 30, 30, 30, 120], 1400);
+  };
   let lastBuzz = 0;
   let lastRound: RoundEnd | null = null;
   room.onMessage("roundEnd", (m: RoundEnd) => {
@@ -109,8 +120,8 @@ function play(room: Room) {
     const parts: string[] = [];
     const secs = Math.max(0, Math.ceil((status.respawnAt - simNow) / 1000));
     if (!status.alive) parts.push(status.entering ? `entering the arena in ${secs}s` : `zapped — back in ${secs}s`);
-    else if (status.carrying) parts.push("carrying a token → exit!");
-    else if (status.channelPct > 0) parts.push(`grabbing… ${status.channelPct}%`);
+    else if (status.carrying) parts.push("GOT ONE! Run to the green exit ⬇");
+    else if (status.channelPct > 0) parts.push(`hold still… grabbing ${status.channelPct}%`);
     else if (status.phase === "playing") parts.push(`go steal a token · ${status.timeLeft}s`);
     else if (status.phase === "ended" && lastRound)
       parts.push(`${lastRound.guardianWon ? "Guardian held" : "Bugs win!"} · you stole ${lastRound.yourTokens} ${starText(lastRound.stars ?? starsFor(lastRound.yourTokens))}`);
@@ -118,6 +129,11 @@ function play(room: Room) {
     else parts.push("lobby — move around!");
     if (status.nearRack) parts.push(`near ${status.nearRack.replace("_", " ")}`);
     $("status").textContent = parts.join(" · ");
+    const play = $("sPlay");
+    play.classList.toggle("carry", status.alive && status.carrying);
+    play.classList.toggle("zapped", !status.alive && !status.entering && status.phase === "playing");
+    play.classList.toggle("grabbing", status.alive && !status.carrying && status.channelPct > 0);
+    ($("grab").firstElementChild as HTMLElement).style.width = `${status.channelPct}%`;
 
     // Danger sense (SOLO-5): the Guardian's move and distance; buzz at most once a second inside the danger zone.
     const playing = status.phase === "playing";
