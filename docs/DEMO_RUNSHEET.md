@@ -29,6 +29,18 @@ Closer: *"Use the right tool for the right problem. Fast model for the reflex. A
 
 **Whoever wins:** live rounds are the illustration, the benchmark is the evidence. If Decision loses, that's the Coach beat. Don't argue with the score.
 
+## Sized for ~20 players
+
+- **Bots:** leave `BOT_TARGET=20`. The lobby looks full from minute one, and each phone that joins replaces a bot. At 20 humans you have 0 bots. If people drift off between rounds, `]` once to 25.
+- **Join time:** 20 phones join in about 2 minutes. Don't wait for the last one. Latecomers scan the corner QR mid-round. 🟡 #65
+- **Practice pitch (30 s, during key `1`):** "Thumb stick to move. Hold still on a rack to grab. Carry it to the exit. Red ring means zap. Dash to escape."
+- **Expect the room to win most rounds.** At N=20, Rules wins 59% vs mixed bots but only 19% vs greedy bots. Random: 29% / 7%. A hyped room plays greedy. Let them cheer.
+- **Don't promise Decision crushes Rules.** The Random-vs-Rules gap is smallest at small crowds. Sell the *why* (thought bubble, fallback) over the score. If Decision loses, that's the Coach beat.
+- **Cost doesn't grow with players.** One Decision call per tick, not per phone. Still ~$0.20/hour.
+- **Network:** 20 phones on cellular to Azure is easy (sized for 400). A phone hotspot only holds a handful, so bots carry the rest in Plan B.
+
+Numbers: Dec 13 bench, 1,000 rounds per cell, bots only (`phase5/summary-preview.md`, PR #56) and `docs/results/balance-phase3.md`.
+
 ## Every presenter key
 
 | Key | Does | Status |
@@ -62,7 +74,7 @@ Audio starts on your first key press. Press `M` once early to check sound.
 - [ ] Phone on **cellular**: scan QR, move, grab a token.
 - [ ] Panel shows Decision **closed**, not "not set up".
 - [ ] Coach reachable (Coach card after a short round). 🟡
-- [ ] `]` x4 for 20 bots as a safety crowd. `M` sound check.
+- [ ] Panel shows bots `fill to 20` (each phone replaces one). `M` sound check.
 - [ ] Laptop power on. Sleep off. Notifications off.
 
 **After**
