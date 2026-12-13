@@ -10,7 +10,7 @@ import { Room, ServerError, type Client } from "colyseus";
 import { StateView } from "@colyseus/schema";
 import { randomInt } from "node:crypto";
 import {
-  BOT_COLOR, BOT_TARGET_MAX, BUG_COLORS, BUG_SHAPES, RACKS, SIM_STEP_MS, randomBugName, starsFor, zoneOf,
+  BOT_COLOR, BOT_TARGET_MAX, BUG_COLORS, BUG_SHAPES, RACKS, SIM_STEP_MS, randomBugName, shockWarning, starsFor, zoneOf,
   type BrainName, type PhoneStatus, type PresenterMsg, type RoundResult,
 } from "@bugswarm/shared";
 import { ArenaState, Bug, Guardian, Rack } from "./state.ts";
@@ -558,6 +558,12 @@ export class ArenaRoom extends Room {
 
   /** Each phone gets only its own status, 5 times a second (NET-6). */
   private sendStatus() {
+    // Shockwave warning (display only): read the world, never change it.
+    const g = this.world.guardian, gs = this.state.guardian, shockR = this.world.balance.shockwaveRadius;
+    let near = 0, n = 0;
+    for (const b of this.world.bugs.values()) { n++; if (b.alive && Math.hypot(b.x - g.x, b.z - g.z) <= shockR) near++; }
+    const leading = this.state.scoresKind === "probs" && gs.pShockwave > 0 && gs.pShockwave >= Math.max(gs.pHunt, gs.pGuard, gs.pFirewall, gs.pReboot);
+    const warn = this.state.phase === "playing" && shockWarning(near, n, this.world.now >= g.shockwaveReadyAt, leading);
     for (const client of this.clients) {
       const sim = this.world.bugs.get(client.sessionId);
       const bug = this.state.bugs.get(client.sessionId);
@@ -571,6 +577,7 @@ export class ArenaRoom extends Room {
         gAction: this.world.guardian.action,
         gDist: Math.round(Math.hypot(sim.x - this.world.guardian.x, sim.z - this.world.guardian.z) * 10) / 10,
         dangerM: Math.round((this.world.balance.zapRadius + 2) * 10) / 10,
+        shockWarn: warn && sim.alive && Math.hypot(sim.x - g.x, sim.z - g.z) <= shockR + 1,
         roundTokens: sim.roundScore,
         rallyReadyAt: this.meta.get(client.sessionId)?.rallyReadyAt ?? 0,
         squad: this.rallies.get(client.sessionId)?.followers.length ?? 0,

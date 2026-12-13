@@ -43,6 +43,8 @@ Everything is a chunky toy model built in code from Babylon.js shapes (no asset 
 - **Carriers** hold a gold coin over their head and leave a gold trail to the exit. **Zapped** bugs flip onto their back, spark and shrink away until they respawn.
 - **The Guardian** is a robot that acts out its move. Its visor, chest and belt, and its move tag, take the move's colour (`apps/projector/src/actions.ts`). The floor circle is always red: that's its zap range. A ring in the move's colour sits just outside it, and a big call-out ("🔧 REBOOT") pops over the robot each time it switches move.
 - **Shockwave reach:** while the shockwave is charged, a faint yellow ring shows how far it really reaches. When it fires: crouch, white flash over the whole radius, thick yellow wave, big shake.
+- **Shockwave dodge moment:** the sim fires a shockwave the moment it's picked (no wind-up), so the warning uses the earliest honest signal: it's charged and either enough bugs are inside its reach (`shockWarning` in `packages/shared`, about 60% of the Rules trigger) or Decision rates it the top move. Then the reach ring pulses red, "💥 SHOCKWAVE INCOMING!" flashes in front of the robot with an alarm, and phones inside the reach flash red and buzz.
+- **Voice lines:** each move call-out carries a taunt ("Have you tried turning it off and on?"), with Santa-bot lines in the holiday skin (`apps/projector/src/voice.ts`).
 
 | Move | Colour | What you see |
 |---|---|---|

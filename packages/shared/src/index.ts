@@ -93,6 +93,16 @@ export const OPTION_SET_V1: OptionSet = {
   },
 };
 
+/**
+ * Shockwave warning, display only (projector banner, phone buzz). The sim fires a shockwave the moment it is
+ * picked, with no wind-up, so this is the earliest honest signal: it is charged, and either the crowd inside its
+ * reach is building toward the Rules trigger (row 1 fires at max(5, 8% of bugs)), or Decision rates it its top move.
+ */
+export const SHOCK_WARN = { min: 3, perBug: 0.05 } as const;
+export function shockWarning(inRange: number, nBugs: number, ready: boolean, leading = false): boolean {
+  return ready && (leading || inRange >= Math.max(SHOCK_WARN.min, SHOCK_WARN.perBug * nBugs));
+}
+
 export const THREATS = ["low", "medium", "high"] as const;
 export type Threat = (typeof THREATS)[number];
 
@@ -146,6 +156,8 @@ export interface PhoneStatus {
   dashReadyAt: number; score: number; phase: string; timeLeft: number; nearRack: string | null;
   /** Danger sense (SOLO-5): the Guardian's move and distance; vibrate inside `dangerM`. */
   gAction?: Action; gDist?: number; dangerM?: number;
+  /** You're inside a charged shockwave's reach while it's likely to fire (shockWarning): scatter! */
+  shockWarn?: boolean;
   /** Tokens you stole this round, for the personal goal (SOLO-7). */
   roundTokens?: number;
   /** Rally squad: when RALLY is ready again (sim ms), and how many bots follow you now. */

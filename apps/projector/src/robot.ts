@@ -15,6 +15,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { RACKS } from "@bugswarm/shared";
 import { ACTION_COLOR, actionColor } from "./actions.ts";
 import { angleTo, buildGuardian, makeMat, TOWER_TOP, yawFor, type GuardianModel } from "./models.ts";
@@ -27,6 +28,8 @@ export interface RobotInput {
   playing: boolean; action: string; threat: string; x: number; z: number; zapRadius: number;
   /** True shockwave radius (BAL-3) and whether it is off cooldown, so its reach is drawn while it is charged. */
   shockRadius: number; shockReady: boolean;
+  /** A charged shockwave is likely to fire (shockWarning): the reach ring turns into a pulsing red alarm. */
+  shockWarn?: boolean;
   racks: RackView[];
 }
 
@@ -195,12 +198,22 @@ export function createRobot(scene: Scene): Robot {
     charge.setEnabled(charged);
     if (charged) {
       charge.position.set(position.x, 0.1, position.z);
-      charge.scaling.set(inp.shockRadius, 1, inp.shockRadius);
-      (charge.material as any).alpha = 0.22 + 0.08 * Math.sin(now / 200);
+      const cm = charge.material as StandardMaterial;
+      if (inp.shockWarn) {
+        const beat = 0.5 + 0.5 * Math.sin(now / 70);
+        charge.scaling.set(inp.shockRadius, 4, inp.shockRadius);
+        cm.alpha = 0.55 + 0.4 * beat;
+        cm.emissiveColor.set(1, 0.15 + 0.5 * beat, 0.1); cm.diffuseColor.copyFrom(cm.emissiveColor);
+        flash.setEnabled(true); flash.position.set(position.x, 0.11, position.z); flash.scaling.setAll(inp.shockRadius); flashMat.alpha = 0.08 + 0.1 * beat;
+      } else {
+        charge.scaling.set(inp.shockRadius, 1, inp.shockRadius);
+        cm.alpha = 0.22 + 0.08 * Math.sin(now / 200);
+        cm.diffuseColor.copyFrom(Color3.FromHexString(SHOCK)); cm.emissiveColor.copyFrom(cm.diffuseColor).scaleInPlace(0.9);
+      }
     }
     // Blast: flash disc to the full radius, a thick yellow wave and a white one chasing it.
     const fl = bt < 0.7;
-    flash.setEnabled(fl);
+    if (!(charged && inp.shockWarn) || fl) flash.setEnabled(fl);
     if (fl) { flash.position.set(position.x, 0.12, position.z); flash.scaling.setAll(blastR * Math.min(1, bt / 0.15)); flashMat.alpha = 0.55 * (1 - bt / 0.7); }
     waves.forEach((w, i) => {
       const t = (bt - i * 0.12) / 0.6;

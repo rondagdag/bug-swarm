@@ -33,7 +33,13 @@
       .label.tag.below { transform: translate(-50%, 25%); }
       .label.tag.pct { font-size: calc(14px * var(--k)); padding: calc(1px * var(--k)) calc(6px * var(--k)); background: rgba(0,0,0,0.55); }
       /* Guardian move call-out (scene.ts callMove): big, in the move's colour, over the robot for ~1.4 s. */
-      .movecall { position: fixed; z-index: 1; transform: translate(-50%, -100%); font-size: calc(40px * var(--k)); font-weight: 900; padding: calc(4px * var(--k)) calc(16px * var(--k)); border-radius: calc(12px * var(--k)); border: calc(3px * var(--k)) solid; background: rgba(0,0,0,0.8); white-space: nowrap; pointer-events: none; }
+      .movecall { position: fixed; z-index: 2; transform: translate(-50%, -100%); font-size: calc(40px * var(--k)); font-weight: 900; padding: calc(4px * var(--k)) calc(16px * var(--k)); border-radius: calc(12px * var(--k)); border: calc(3px * var(--k)) solid; background: rgba(0,0,0,0.8); white-space: nowrap; pointer-events: none; }
+      .movecall .say { font-size: calc(22px * var(--k)); font-weight: 700; font-style: italic; color: #f4f4f5; text-align: center; }
+      .movecall .say:empty { display: none; }
+      /* Shockwave dodge moment (scene.ts): in front of the Guardian, pulsing red/yellow. */
+      .shockwarn { position: fixed; z-index: 2; transform: translate(-50%, 0); font-size: calc(34px * var(--k)); font-weight: 900; padding: calc(4px * var(--k)) calc(14px * var(--k)); border-radius: calc(10px * var(--k)); background: #c81e1e; color: #fff; white-space: nowrap; pointer-events: none; animation: shockwarn 0.35s steps(2, jump-none) infinite; }
+      @keyframes shockwarn { 0% { background: #c81e1e; color: #fff; } 100% { background: #F0E442; color: #111; } }
+      @media (prefers-reduced-motion: reduce) { .shockwarn { animation: none; } }
       .movecall.go { animation: movecall 1.4s ease-out forwards; }
       @keyframes movecall { 0% { opacity: 0; transform: translate(-50%, -100%) scale(0.6); } 12% { opacity: 1; transform: translate(-50%, -100%) scale(1.12); } 22% { transform: translate(-50%, -100%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -130%) scale(1); } }
       @media (prefers-reduced-motion: reduce) { .movecall.go { animation: none; } }

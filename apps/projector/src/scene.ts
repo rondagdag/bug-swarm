@@ -26,7 +26,8 @@ import { createRobot } from "./robot.ts";
 import { actionColor, actionTag } from "./actions.ts";
 import { createSnow, createTrail } from "./trail.ts";
 import { getTheme, onTheme, toggleTheme } from "./theme.ts";
-import { RESPAWN_SECONDS } from "@bugswarm/shared";
+import { RESPAWN_SECONDS, shockWarning } from "@bugswarm/shared";
+import { pickLine } from "./voice.ts";
 
 interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number; hello: number }
 
@@ -137,14 +138,25 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   // except shockwave and firewall, which always shout), so the room learns the colours.
   const moveEl = document.createElement("div");
   moveEl.className = "movecall"; moveEl.style.display = "none"; document.body.appendChild(moveEl);
-  let lastMove = "", lastCall = -1e9, hideCall = 0;
+  let lastMove = "", lastCall = -1e9, hideCall = 0, lastLine = "";
   function callMove(a: string, now: number, always = false) {
     if (!always && now - lastCall < 1200) return;
     lastCall = now;
-    moveEl.textContent = actionTag(a); moveEl.style.color = actionColor(a); moveEl.style.borderColor = actionColor(a);
+    // The move's name, and under it a taunt in the Guardian's voice (voice.ts).
+    const tag = document.createElement("div"); tag.textContent = actionTag(a);
+    const line = pickLine(a, holiday, lastLine); lastLine = line;
+    const say = document.createElement("div"); say.className = "say"; say.textContent = line ? `“${line}”` : "";
+    moveEl.replaceChildren(tag, say);
+    moveEl.style.color = actionColor(a); moveEl.style.borderColor = actionColor(a);
     moveEl.style.display = "block"; moveEl.classList.remove("go"); void moveEl.offsetWidth; moveEl.classList.add("go");
-    clearTimeout(hideCall); hideCall = window.setTimeout(() => { moveEl.style.display = "none"; }, 1400);
+    clearTimeout(hideCall); hideCall = window.setTimeout(() => { moveEl.style.display = "none"; }, 2200);
   }
+
+  // Shockwave dodge moment (shared shockWarning): a banner while a charged shockwave is likely to fire.
+  const warnEl = document.createElement("div");
+  warnEl.className = "shockwarn"; warnEl.textContent = "💥 SHOCKWAVE INCOMING!"; warnEl.style.display = "none";
+  document.body.appendChild(warnEl);
+  let warnUntil = 0, lastWarnSfx = -1e9;
 
   // Shockwave blast ring (G-13).
   const blast = MeshBuilder.CreateTorus("blast", { diameter: 2, thickness: 0.12, tessellation: 64 }, scene);
@@ -419,8 +431,19 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
 
     const g = state?.guardian;
     if (g) {
+      // Shockwave warning: live bugs inside its true reach, and whether Decision rates it the top move.
+      const shockReady = (state?.simNow ?? 0) >= (g.shockwaveReadyAt ?? 0), sr = g.shockwaveRadius || 0;
+      let inReach = 0;
+      if (playing && shockReady) state.bugs?.forEach((b: any) => { if (b.alive !== false && Math.hypot(b.xd / 10 - g.xd / 10, b.zd / 10 - g.zd / 10) <= sr) inReach++; });
+      const leading = state.scoresKind === "probs" && g.pShockwave > 0 && g.pShockwave >= Math.max(g.pHunt, g.pGuard, g.pFirewall, g.pReboot);
+      const warn = playing && shockWarning(inReach, state.nBugs ?? state.bugs?.size ?? 0, shockReady, leading);
+      if (warn) warnUntil = nowMs + 400; // a little hold, so it doesn't flicker on the edge
+      const warning = nowMs < warnUntil && playing;
+      if (warning && warnEl.style.display === "none") { warnEl.style.display = "block"; if (nowMs - lastWarnSfx > 1500) { lastWarnSfx = nowMs; audio?.play("warn"); } }
+      if (!warning && warnEl.style.display !== "none") warnEl.style.display = "none";
+      if (warning) { const p = project(guardian.position.add(new Vector3(0, 0, -(sr + 1.5)))); warnEl.style.left = `${(p.x / engine.getRenderWidth()) * 100}vw`; warnEl.style.top = `${(p.y / engine.getRenderHeight()) * 100}vh`; }
       robot.update({ playing, action: String(g.action), threat: String(g.threat), x: g.xd / 10, z: g.zd / 10, zapRadius: g.zapRadius || 0,
-        shockRadius: g.shockwaveRadius || 0, shockReady: (state?.simNow ?? 0) >= (g.shockwaveReadyAt ?? 0),
+        shockRadius: sr, shockReady, shockWarn: warning,
         racks: racks.map((rk) => ({ locked: rk.locked, frac: rk.frac })) }, nowMs, dtSec);
       // Under the Guardian's feet (the robot stands on the ground): above it would collide with the token count of the rack it guards.
       const feet = guardian.position.clone();
@@ -433,7 +456,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       if (g.lastShockwaveAt !== lastShock) {
         // Only between two "playing" frames: switching to or from a replay changes it without a blast.
         if (g.lastShockwaveAt > 0 && lastShock !== -1 && playing && wasPlaying) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(1.1); audio?.play("shockwave"); robot.blast(nowMs, blastRadius);
-          fx.burst(guardian.position.add(new Vector3(0, 2, 0)), "gold", 24, 10); callMove("shockwave", nowMs, true); }
+          fx.burst(guardian.position.add(new Vector3(0, 2, 0)), "gold", 24, 10); callMove("shockwave", nowMs, true); warnUntil = 0; }
         lastShock = g.lastShockwaveAt;
       }
     }

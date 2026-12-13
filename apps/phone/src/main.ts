@@ -97,6 +97,7 @@ function play(room: Room) {
     else if (!p.carrying && s.carrying && s.alive) flash("GOT ONE!", "", [40, 30, 90]);
     else if ((s.roundTokens ?? 0) > (p.roundTokens ?? 0)) flash("STOLEN! +1", "win", [30, 30, 30, 30, 120], 1400);
   };
+  let lastShockBuzz = 0;
   let lastBuzz = 0;
   let lastRound: RoundEnd | null = null;
   room.onMessage("roundEnd", (m: RoundEnd) => {
@@ -146,6 +147,14 @@ function play(room: Room) {
       : `${MOVE_WORD[status.gAction] ?? status.gAction.toUpperCase()} · ${Math.round(status.gDist)} m` : "";
     $("danger").classList.toggle("hot", !!hot);
     if (hot && performance.now() - lastBuzz > 1000) { lastBuzz = performance.now(); navigator.vibrate?.(40); }
+    // Shockwave dodge moment: you're inside a charged shockwave's reach and it's likely to fire. Scatter!
+    const shock = playing && !!status.shockWarn;
+    document.body.classList.toggle("shock", shock);
+    if (shock) {
+      $("danger").textContent = "💥 SHOCKWAVE INCOMING · RUN!";
+      $("danger").classList.add("hot");
+      if (performance.now() - lastShockBuzz > 1500) { lastShockBuzz = performance.now(); navigator.vibrate?.([90, 50, 90]); }
+    }
 
     // Personal goal (SOLO-7): stars for 2 / 4 / 6 tokens this round; still up once it ends (dead or reloaded too).
     const tokens = status.roundTokens ?? 0;

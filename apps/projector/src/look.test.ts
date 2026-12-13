@@ -44,3 +44,29 @@ describe("theme", () => {
     expect(themeFromUrl("?debug")).toBe("classic");
   });
 });
+
+import { LINES, pickLine } from "./voice.ts";
+describe("voice lines", () => {
+  it("has classic and holiday lines for every move, under 40 characters", () => {
+    for (const skin of ["classic", "holiday"] as const) for (const a of ACTIONS) {
+      expect(LINES[skin][a].length).toBeGreaterThan(1);
+      for (const l of LINES[skin][a]) expect(l.length).toBeLessThanOrEqual(40);
+    }
+  });
+  it("never repeats the last line", () => {
+    const first = pickLine("guard", false, "", () => 0);
+    expect(pickLine("guard", false, first, () => 0)).not.toBe(first);
+    expect(pickLine("nope", false)).toBe("");
+  });
+});
+
+import { shockWarning } from "@bugswarm/shared";
+describe("shockwave warning", () => {
+  it("needs a charged shockwave, then a building crowd or Decision rating it top", () => {
+    expect(shockWarning(10, 20, false)).toBe(false);
+    expect(shockWarning(2, 20, true)).toBe(false);
+    expect(shockWarning(3, 20, true)).toBe(true);
+    expect(shockWarning(10, 300, true)).toBe(false); // 5% of 300 = 15
+    expect(shockWarning(0, 300, true, true)).toBe(true);
+  });
+});
