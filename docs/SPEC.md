@@ -312,7 +312,7 @@ interface BrainResult {
 - `ArenaState`: `phase, round, brain, brainSource, scoresKind, optionSet, timeLeft, tokensTotal, tokensStolen, nBugs, locked, bugs (map), racks (array), guardian, roomCode, openJoin, budgetUsed, budgetCap`
 - `Bug`: `name, color, shape, xd, zd (int16 dm), carrying, channelPct, alive, respawnAt, score, pingUntil`
 - `Rack`: `id, xd, zd, tokens, tokensStart, firewalledUntil`
-- `Guardian`: `xd, zd, action, threat, pHunt, pGuard, pShockwave, pFirewall, pReboot, shockwaveReadyAt, firewallReadyAt, lastShockwaveAt, breaker, available, pick, decisionMs`
+- `Guardian`: `xd, zd, action, threat, pHunt, pGuard, pShockwave, pFirewall, pReboot, shockwaveReadyAt, firewallReadyAt, lastShockwaveAt, zapRadius, breaker, available, pick, decisionMs`
   - `breaker` is one of closed, open, half-open, budget, forced, off. `pick` is the brain's pick; `action` can differ after an override.
 
 ### 7.4 Messages
@@ -334,6 +334,7 @@ interface BrainResult {
 ## 8. Projector (big screen)
 
 - **PJ-1** Babylon.js scene: ground grid, 3 racks (height scales with tokens, labelled "LOCKED" when firewalled), exit port, the Guardian, bugs as small meshes with 8 colors × 4 shapes (32 identities), a token glow on carriers, a channel ring on bugs mid-pickup, and a ring effect on shockwave.
+- **PJ-1b** Game feel (presentation only, read from state diffs, no sim change): a pickup flashes the rack cap and flies a token to the bug, carriers get a big bobbing gold orb and a ground halo, a delivery flies the token into the exit with a burst and "+1 Name", a zap throws sparks and flies a dropped token home. A faint red disc shows the Guardian's zap radius. The camera shakes briefly on shockwaves. The phone turns gold while carrying, with "GOT ONE!", "STOLEN! +1" and "ZAPPED!" flashes and distinct buzz patterns.
 - **PJ-2** Positions are interpolated between patches for smooth 60 fps.
 - **PJ-3** HUD (HTML overlay, high contrast, ≥ 28 px body text at 1080p):
   - Round, brain, option set, timer, tokens kept %.
@@ -448,8 +449,8 @@ Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_S
 | ID | Question | Resolved by |
 |---|---|---|
 | OQ-1 | Field name of per-option scores in Decision responses | **Resolved:** `answers.next_move.probabilities` (docs/results/phase0.md) |
-| OQ-2 | Decision p95 from Azure and from a home network | Phase 0 latency test |
-| OQ-3 | Does a 2nd question (`threat_level`) add latency? | Phase 0 (1 vs 2 questions) |
+| OQ-2 | Decision p95 from Azure and from a home network | **Resolved (home):** p95 196–206 ms → `BRAIN_TICK_MS=500` (docs/results/phase0.md) |
+| OQ-3 | Does a 2nd question (`threat_level`) add latency? | **Resolved:** +11 ms p95, but it shifts picks toward `guard`; keep `DECISION_ASK_THREAT=false` (docs/results/phase0.md) |
 | OQ-4 | Final game name | Ron |
 | OQ-5 | Plano date, crowd size, slot length; main-talk crowd size | Ron |
 | OQ-6 | Coach's Foundry chat model | Ron |

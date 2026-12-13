@@ -12,7 +12,7 @@ Phases 1–4.5 are merged, well ahead of the target dates. Two items still need 
 
 | Phase | Status | Where |
 |---|---|---|
-| 0. Spike | Quality 14/15 ✅ ([results](results/phase0.md)). Raw response sample saved. Latency runs, rate limits and pricing still to record (#3, #1) | `tools/latency-test` |
+| 0. Spike | Quality 14/15 ✅, p95 196–217 ms → `BRAIN_TICK_MS=500` ✅, sample saved ✅. OQ-8 pricing still to record (#1) | `docs/results/phase0.md` |
 | 1–2. Skeleton, sim core, gameplay | Merged | PRs to #49 |
 | 3. Brains + balance | Merged. Rules wins 43 / 57 / 45% at N = 20 / 100 / 300 | PR #50 |
 | 4. Decision | Merged, tested against a local fake. **Needs one live Azure round** (DoD) | PR #52 |
