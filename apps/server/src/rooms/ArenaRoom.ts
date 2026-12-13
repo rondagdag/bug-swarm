@@ -27,13 +27,13 @@ import { Breaker, CallBudget, shownState } from "../brains/decision/breaker.ts";
 import { dailyBudget, decisionClient } from "../brains/decision/runtime.ts";
 import { TickLog, Window } from "../log.ts";
 import { botContext, botStreams, greedy, type Policy } from "../sim/bots.ts";
-import { CloseCalls, botsWanted, policiesByRank, type CloseCallKind } from "./solo.ts";
+import { CloseCalls, RALLY_COOLDOWN_MS, RALLY_MS, botsWanted, followerInput, pickFollowers, policiesByRank, type CloseCallKind, type Rally } from "./solo.ts";
 
 const BOT_TICK_MS = 100; // bots steer 10 times a second, like the bench (§10.2)
 
 type Role = "presenter" | "spectator" | "bug";
 interface Auth { role: Role }
-interface BugMeta { limiter: RateLimiter; rerolls: number; pingReadyAt: number; identity: number }
+interface BugMeta { limiter: RateLimiter; rerolls: number; pingReadyAt: number; identity: number; rallyReadyAt: number }
 
 const INPUT_PER_SECOND = 20;
 const STATUS_HZ = 5;
@@ -69,6 +69,8 @@ export class ArenaRoom extends Room {
   private meta = new Map<string, BugMeta>(); // humans only
   // Bot teammates (SOLO-1..4): driven by the bench's policies, each with its own random stream.
   private bots = new Map<string, Policy>();
+  /** Rally squads by leader (a human). Live room only: the bench never sees these. */
+  private rallies = new Map<string, Rally>();
   private botSeq = 0;
   private botMemory = new Map<string, number>();
   private botRng = botStreams(randomInt(2 ** 31), seededRng);
@@ -106,6 +108,7 @@ export class ArenaRoom extends Room {
     this.onMessage("input", (client, msg) => this.onInput(client, msg));
     this.onMessage("reroll", (client) => this.onReroll(client));
     this.onMessage("ping", (client) => this.onPing(client));
+    this.onMessage("rally", (client) => this.onRally(client));
     this.onMessage("presenter", (client, msg) => this.onPresenter(client, msg as PresenterMsg));
     this.onMessage("*", () => { /* ignore unknown messages */ });
   }
@@ -195,7 +198,7 @@ export class ArenaRoom extends Room {
     this.state.bugs.set(client.sessionId, bug);
     for (const viewer of this.clients) if (viewer.view && viewer !== client) viewer.view.add(bug);
     this.state.nBugs = this.state.bugs.size;
-    this.meta.set(client.sessionId, { limiter: new RateLimiter(INPUT_PER_SECOND, this.world.now), rerolls: 0, pingReadyAt: 0, identity });
+    this.meta.set(client.sessionId, { limiter: new RateLimiter(INPUT_PER_SECOND, this.world.now), rerolls: 0, pingReadyAt: 0, identity, rallyReadyAt: 0 });
     this.closeCalls.add(client.sessionId);
     client.send("you", { name: bug.name, color: bug.color, shape: bug.shape });
     this.rebalanceBots(); // a human replaces a bot (SOLO-1)
@@ -235,18 +238,49 @@ export class ArenaRoom extends Room {
     if (!this.bots.size) return;
     if (this.world.phase !== "playing") {
       for (const id of this.bots.keys()) setInput(this.world, id, 0, 0, false);
+      if (this.rallies.size) this.squads(); // drops every squad (not playing) and clears the bots' leader tags
       return;
     }
     this.botClock += dtMs;
     if (this.botClock < BOT_TICK_MS) return;
     this.botClock = 0;
     const ctx = botContext(this.world, this.botRng, this.botMemory);
+    const following = this.squads();
     for (const [id, policy] of this.bots) {
       const b = this.world.bugs.get(id);
       if (!b) continue;
-      const i = policy(this.world, b, ctx);
+      const f = following.get(id);
+      const i = f ? followerInput(this.world, id, f.leader, f.slot) : policy(this.world, b, ctx);
       setInput(this.world, id, i.dx, i.dz, i.dash);
     }
+  }
+
+  /** Active rallies as bot → leader + slot. Expired squads are dropped here, and each bot's `leader` tag is kept in sync. */
+  private squads() {
+    const out = new Map<string, { leader: string; slot: number }>();
+    for (const [leader, r] of this.rallies) {
+      if (this.world.now >= r.until || this.world.phase !== "playing" || !this.world.bugs.has(leader)) { this.rallies.delete(leader); continue; }
+      r.followers = r.followers.filter((id) => this.bots.has(id));
+      r.followers.forEach((id, slot) => out.set(id, { leader, slot }));
+    }
+    for (const id of this.bots.keys()) {
+      const bug = this.state.bugs.get(id), lead = out.get(id)?.leader ?? "";
+      if (bug && bug.leader !== lead) bug.leader = lead;
+    }
+    return out;
+  }
+
+  /** RALLY (solo play): the nearest free bots follow this human for RALLY_MS, then go back to their bench policy. */
+  private onRally(client: Client) {
+    const m = this.meta.get(client.sessionId), bug = this.state.bugs.get(client.sessionId);
+    if (!m || !bug || this.world.phase !== "playing" || this.world.now < m.rallyReadyAt) return;
+    const taken = new Set<string>();
+    for (const [leader, r] of this.rallies) if (leader !== client.sessionId) r.followers.forEach((id) => taken.add(id));
+    const followers = pickFollowers(this.world, client.sessionId, this.bots.keys(), taken);
+    if (!followers.length) return; // nobody near: no cooldown spent
+    m.rallyReadyAt = this.world.now + RALLY_COOLDOWN_MS;
+    this.rallies.set(client.sessionId, { until: this.world.now + RALLY_MS, followers });
+    bug.rallyUntil = this.world.now + RALLY_MS;
   }
 
   /** Close calls (SOLO-6): +1 personal point and a flash on the phone, never team tokens. */
@@ -273,6 +307,7 @@ export class ArenaRoom extends Room {
     this.closeCalls.remove(id);
     this.bots.delete(id);
     this.botMemory.delete(id);
+    this.rallies.delete(id);
     this.state.nBugs = this.state.bugs.size;
     this.state.nBots = this.bots.size;
     if (wasHuman) this.rebalanceBots(); // a bot takes the seat back
@@ -536,6 +571,8 @@ export class ArenaRoom extends Room {
         gDist: Math.round(Math.hypot(sim.x - this.world.guardian.x, sim.z - this.world.guardian.z) * 10) / 10,
         dangerM: Math.round((this.world.balance.zapRadius + 2) * 10) / 10,
         roundTokens: sim.roundScore,
+        rallyReadyAt: this.meta.get(client.sessionId)?.rallyReadyAt ?? 0,
+        squad: this.rallies.get(client.sessionId)?.followers.length ?? 0,
       };
       client.send("status", { ...status, now: this.world.now });
     }

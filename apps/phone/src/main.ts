@@ -153,6 +153,15 @@ function play(room: Room) {
       $("goal").append(b, ` ${tokens}${next ? `/${next}` : ""} tokens`);
     }
     ($("reroll") as HTMLButtonElement).style.display = status.phase === "lobby" ? "" : "none";
+    $("howto").classList.toggle("on", status.phase === "lobby");
+    // Rally squad: shown during rounds; lit while your squad follows you, greyed while it cools down.
+    const rally = $("rally") as HTMLButtonElement;
+    rally.style.display = playing ? "block" : "none";
+    const rallyLeft = Math.max(0, Math.ceil(((status.rallyReadyAt ?? 0) - simNow) / 1000));
+    const squad = status.squad ?? 0;
+    rally.classList.toggle("on", squad > 0);
+    rally.disabled = squad === 0 && rallyLeft > 0;
+    rally.textContent = squad > 0 ? `📣 SQUAD ×${squad}` : rallyLeft > 0 ? `📣 ${rallyLeft}s` : "📣 RALLY";
     // Only a "playing" status newer than the round end means a new round (statuses can lag the roundEnd message).
     if (status.phase === "playing" && lastRound && status.now > lastRound.at) lastRound = null;
   }
@@ -239,6 +248,7 @@ function play(room: Room) {
   $("dash").addEventListener("click", (e) => { if (e.detail === 0) dash(); }); // Enter/Space only (detail 0)
   $("ping").addEventListener("click", () => room.send("ping"));
   $("reroll").addEventListener("click", () => room.send("reroll"));
+  $("rally").addEventListener("click", () => { room.send("rally"); navigator.vibrate?.([20, 40, 20]); });
 }
 
 // ---------- screen wake lock (PH-5) ----------

@@ -4,6 +4,7 @@
  */
 import type { World } from "../sim/world.ts";
 import { policyFor, type Policy } from "../sim/bots.ts";
+import { EXIT, PICKUP_RANGE } from "@bugswarm/shared";
 
 /** How many bots the room should hold (SOLO-1): fill up to the target; each human replaces one bot. */
 export const botsWanted = (target: number, humans: number) => Math.max(0, Math.floor(target) - humans);
@@ -93,4 +94,62 @@ export class CloseCalls {
     }
     return out;
   }
+}
+
+// ---------- Rally squad (solo play) ----------
+// A human taps RALLY: the nearest free bots follow them for a few seconds and grab at the rack they lead to.
+// Live room only. The bench never runs this, and bots go back to their bench policy when the rally ends
+// (SOLO-3 holds whenever nobody is rallying).
+
+export const RALLY_MS = 8000;
+export const RALLY_COOLDOWN_MS = 12000;
+export const RALLY_RADIUS_M = 30; // most of the arena: in a small room the bots have usually scattered to the racks
+export const RALLY_MAX_FOLLOWERS = 6;
+/** A leader this close to an open rack means "grab here": followers take spots around that rack. */
+const RALLY_RACK_M = 6;
+
+export interface Rally { until: number; followers: string[] }
+
+/** The nearest alive, non-carrying bots within RALLY_RADIUS_M that aren't already in someone's squad. */
+export function pickFollowers(w: World, leaderId: string, botIds: Iterable<string>, taken: Set<string>): string[] {
+  const leader = w.bugs.get(leaderId);
+  if (!leader) return [];
+  const near: { id: string; d: number }[] = [];
+  for (const id of botIds) {
+    const b = w.bugs.get(id);
+    if (!b || !b.alive || taken.has(id)) continue;
+    const d = Math.hypot(b.x - leader.x, b.z - leader.z);
+    if (d <= RALLY_RADIUS_M) near.push({ id, d });
+  }
+  near.sort((a, b) => a.d - b.d || (a.id < b.id ? -1 : 1));
+  return near.slice(0, RALLY_MAX_FOLLOWERS).map((n) => n.id);
+}
+
+/** Where follower number `slot` should go, and the stick input to get there. */
+export function followerInput(w: World, botId: string, leaderId: string, slot: number): { dx: number; dz: number; dash: boolean } {
+  const b = w.bugs.get(botId), leader = w.bugs.get(leaderId);
+  const still = { dx: 0, dz: 0, dash: false };
+  if (!b || !leader) return still;
+  if (b.carrying) return go(b, EXIT.x, EXIT.z, 0, false); // got one: run it home like any greedy bot
+  // Leader at an open rack: fan out around its south side, inside pickup range, and stand still to grab.
+  let target: { x: number; z: number; stop: number } | null = null;
+  for (const r of w.racks) {
+    if (r.tokens <= 0 || w.now < r.firewalledUntil) continue;
+    if (Math.hypot(leader.x - r.x, leader.z - r.z) > RALLY_RACK_M) continue;
+    const a = -Math.PI / 2 + (slot - (RALLY_MAX_FOLLOWERS - 1) / 2) * 0.5;
+    target = { x: r.x + Math.cos(a) * PICKUP_RANGE * 0.7, z: r.z + Math.sin(a) * PICKUP_RANGE * 0.7, stop: 0.25 };
+    break;
+  }
+  // Otherwise: a loose ring a step behind the leader.
+  if (!target) {
+    const a = (slot / RALLY_MAX_FOLLOWERS) * Math.PI * 2;
+    target = { x: leader.x + Math.cos(a) * 1.6, z: leader.z + Math.sin(a) * 1.6, stop: 0.5 };
+  }
+  return go(b, target.x, target.z, target.stop, true);
+}
+
+function go(b: { x: number; z: number; carrying: boolean }, x: number, z: number, stop: number, dashFar: boolean) {
+  const dx = x - b.x, dz = z - b.z, d = Math.hypot(dx, dz);
+  if (d <= stop || d === 0) return { dx: 0, dz: 0, dash: false };
+  return { dx: dx / d, dz: dz / d, dash: dashFar && !b.carrying && d > 6 };
 }

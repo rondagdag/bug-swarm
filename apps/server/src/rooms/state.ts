@@ -17,6 +17,8 @@ export const Bug = schema({
   score: t.uint16().default(0),
   pingUntil: t.number().default(0),     // sim ms; projector pulses the bug until then
   bot: t.boolean().default(false),      // bot teammate (SOLO-2): grey, no name, off the leaderboard
+  leader: t.string().default(""),       // rally: the human this bot follows right now ("" = its own policy)
+  rallyUntil: t.number().default(0),    // rally: sim ms this human's squad lasts until
 }, "Bug");
 export type Bug = SchemaType<typeof Bug>;
 
