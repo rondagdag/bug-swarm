@@ -48,6 +48,19 @@
       #howto li { display: flex; align-items: center; gap: 14px; }
       #howto .ico { flex: none; width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; font-size: 20px; font-weight: 900; color: #111; }
       #howto .goal { margin-top: 10px; color: #F0E442; font-weight: 700; }
+      /* Big-room lobby: a warm-up banner with a live join counter, so the hesitant see the room filling up. */
+      #warm { top: 20px; left: 50%; transform: translateX(-50%); text-align: center; display: none; padding: 12px 28px; }
+      #warm .t { font-size: 30px; font-weight: 900; letter-spacing: 2px; color: #F0E442; }
+      #warm .n { font-size: 64px; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; display: inline-block; }
+      #warm .n.bump { animation: bump 0.45s ease-out; }
+      @media (max-width: 1400px) { #warm { padding: 8px 16px; } #warm .t { font-size: 20px; } #warm .n { font-size: 44px; } #warm .s { font-size: 17px; } }
+      @media (prefers-reduced-motion: reduce) { #warm .n.bump { animation: none; } }
+      #warm .s { font-size: 22px; color: var(--quiet); }
+      @keyframes bump { 0% { transform: scale(1); } 30% { transform: scale(1.35); color: #2bffb0; } 100% { transform: scale(1); } }
+      /* Latecomers: during a round the QR shrinks into the corner instead of covering the arena. */
+      #join.mini { font-size: 18px; padding: 8px 10px; }
+      #join.mini img { width: 120px; height: 120px; margin: 4px auto; }
+      #join.mini .small, #join.mini #codeWrap { display: none !important; }
       #timer { font-variant-numeric: tabular-nums; font-weight: 800; }
       #brainPanel { bottom: 20px; left: 24px; width: 600px; display: none; font-size: 28px; }
       #brainPanel .head { margin-bottom: 8px; }
@@ -87,6 +100,11 @@
       <div id="codeWrap" style="display:none">or enter code <div class="code" id="code"></div></div>
       <div class="small" id="joinNote"></div>
     </div>
+    <div id="warm" class="hud panel" aria-live="polite">
+      <div class="t" id="warmTitle">WARM-UP · SCAN & MOVE YOUR BUG</div>
+      <div><span class="n" id="joined">0</span> <span class="s" id="joinedWord">bugs joined</span></div>
+      <div class="s" id="warmSub">Find your colour + shape. New bugs wave 👋</div>
+    </div>
     <div id="howto" class="hud panel">
       <div class="story">🐞 You're a <b>bug swarm</b> breaking into a data center. 🤖 The <b>Guardian AI</b> defends the servers.</div>
       <ol>
@@ -98,7 +116,7 @@
     </div>
     <div id="presenter" class="hud panel">
       <div><b>Presenter</b></div>
-      <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Start round: Random / Rules / Decision</div>
+      <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Start round: Practice (Random) / Rules / Decision</div>
       <div><kbd>S</kbd>Stop round · <kbd>R</kbd><kbd>R</kbd>Reset scores</div>
       <div><kbd>L</kbd>Lock room: <span id="pLock">off</span></div>
       <div><kbd>J</kbd>Open join by code: <span id="pOpen">off</span></div>

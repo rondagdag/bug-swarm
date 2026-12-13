@@ -21,7 +21,7 @@ import { spread, type Spot } from "./spread.ts";
 import { detectEvent, nearestRack, type BugSnap } from "./fx-events.ts";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
-interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number }
+interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number; hello: number }
 
 export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
@@ -179,6 +179,8 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     }
   }
 
+  const HELLO_MS = 4000;
+  let primed = false; // bugs already there when the projector (re)loads don't wave
   function sync(state: any, dtSec: number, nowMs: number) {
     const seen = new Set<string>();
     const playing = state?.phase === "playing";
@@ -210,7 +212,9 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
           // Rally: a ring in the leader's colour under each bot in their squad.
           const squad = MeshBuilder.CreateTorus(`sq-${id}`, { diameter: 1.25, thickness: 0.16, tessellation: 20 }, scene);
           squad.setEnabled(false); squad.isPickable = false;
-          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 }, squad, rallyUntil: bug.rallyUntil ?? 0 };
+          // "That's you!": a phone that joins after the first frame waves for 4 s, so the new player spots their bug.
+          const hello = primed && !bug.bot ? nowMs + HELLO_MS : 0;
+          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: hello, hello, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 }, squad, rallyUntil: bug.rallyUntil ?? 0 };
           views.set(id, v);
         }
       }
@@ -276,7 +280,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       }
       if (pulsing || lit) {
         if (!v.label) { v.label = document.createElement("div"); v.label.className = "label"; document.body.appendChild(v.label); }
-        v.label.textContent = v.name;
+        v.label.textContent = nowMs < v.hello ? `👋 ${v.name}` : v.name;
         v.label.style.color = bug.color;
         const p = project(v.mesh.position);
         v.label.style.left = `${(p.x / engine.getRenderWidth()) * 100}vw`;
@@ -284,6 +288,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       } else if (v.label) { v.label.remove(); v.label = null; }
     });
     spread(crowd, dtSec);
+    if (state?.bugs) primed = true;
     for (const [id, v] of views) if (!seen.has(id)) { v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.halo.dispose(); v.squad.dispose(); v.label?.remove(); views.delete(id); }
 
     const simNow = state?.simNow ?? 0;
