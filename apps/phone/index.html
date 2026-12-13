@@ -32,7 +32,10 @@
       #dash { flex: 2; font-size: 30px; font-weight: 800; background: #1f2937; border-color: var(--accent); position: relative; overflow: hidden; }
       #dash .cool { position: absolute; left: 0; bottom: 0; height: 100%; width: 0; background: rgba(86,180,233,0.25); }
       #dash.cooling { opacity: 0.55; }
-      #ping, #reroll { flex: 1; font-size: 18px; }
+      #ping, #reroll, #rally { flex: 1; font-size: 18px; }
+      #rally { font-weight: 800; border-color: #e69f00; display: none; }
+      #rally.on { background: #e69f00; color: #111; }
+      #rally:disabled { opacity: 0.5; }
       /* Danger sense, goal and close calls (SOLO-5..7). Words, not just colour. */
       #info { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; font-size: 16px; }
       #danger { font-weight: 700; color: var(--quiet); white-space: nowrap; }
@@ -103,6 +106,7 @@
           <button id="dash">BYTE<div class="cool"></div></button>
           <button id="ping">📍 Find me</button>
           <button id="reroll">🎲 New name</button>
+          <button id="rally" aria-label="Rally: nearby bots follow you">📣 RALLY</button>
         </div>
       </div>
     </section>

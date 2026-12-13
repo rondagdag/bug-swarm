@@ -20,7 +20,7 @@ import { spread, type Spot } from "./spread.ts";
 import { detectEvent, nearestRack, type BugSnap } from "./fx-events.ts";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
-interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot }
+interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number }
 
 export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
@@ -200,7 +200,10 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
           channel.material = channelMat; channel.setEnabled(false);
           const halo = MeshBuilder.CreateTorus(`halo-${id}`, { diameter: 1.7, thickness: 0.12, tessellation: 24 }, scene);
           halo.material = haloMat; halo.setEnabled(false); halo.isPickable = false;
-          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 } };
+          // Rally: a ring in the leader's colour under each bot in their squad.
+          const squad = MeshBuilder.CreateTorus(`sq-${id}`, { diameter: 1.25, thickness: 0.16, tessellation: 20 }, scene);
+          squad.setEnabled(false); squad.isPickable = false;
+          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 }, squad, rallyUntil: bug.rallyUntil ?? 0 };
           views.set(id, v);
         }
       }
@@ -232,6 +235,22 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       const ev = playing && wasPlaying ? detectEvent(v.prev, snap) : null;
       v.prev = snap;
       if (ev) onEvent(ev, v, bug);
+
+      // Rally: the leader shouts, and the squad wears the leader's colour.
+      if ((bug.rallyUntil ?? 0) !== v.rallyUntil) {
+        if (playing && bug.rallyUntil > 0) {
+          fx.pop(v.mesh.position.add(new Vector3(0, 0, -1.6)), "RALLY!", bug.color, toCss);
+          fx.ring(v.mesh.position, 6, "gold", 600);
+          audio?.play("rally");
+        }
+        v.rallyUntil = bug.rallyUntil ?? 0;
+      }
+      const lead = bug.leader ? state.bugs.get(bug.leader) : null;
+      v.squad.setEnabled(!!lead && bug.alive !== false);
+      if (lead && bug.alive !== false) {
+        v.squad.material = colorMat(lead.color);
+        v.squad.position.set(v.mesh.position.x, 0.08, v.mesh.position.z);
+      }
       const ch = bug.alive !== false && bug.channelPct > 0;
       v.channel.setEnabled(ch);
       if (ch) { v.channel.position.set(v.mesh.position.x, 0.05, v.mesh.position.z); v.channel.scaling.setAll(0.3 + 0.7 * (bug.channelPct / 100)); }
@@ -258,7 +277,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       } else if (v.label) { v.label.remove(); v.label = null; }
     });
     spread(crowd, dtSec);
-    for (const [id, v] of views) if (!seen.has(id)) { v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.halo.dispose(); v.label?.remove(); views.delete(id); }
+    for (const [id, v] of views) if (!seen.has(id)) { v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.halo.dispose(); v.squad.dispose(); v.label?.remove(); views.delete(id); }
 
     const simNow = state?.simNow ?? 0;
     state?.racks?.forEach((r: any, i: number) => {
