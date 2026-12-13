@@ -219,7 +219,7 @@ interface BrainResult {
 - **AI-7** Auth: `api-key` header when `AZURE_API_KEY` is set (local and rehearsal). In Azure: managed identity bearer token for scope `https://cognitiveservices.azure.com/.default`, cached until 60 s before expiry.
 - **AI-8** Parsing:
   - `pick` = `answers.next_move.choice`. Must be in `available`; otherwise the call counts as a failure.
-  - Scores: the per-option probability field (name confirmed in Phase 0, OQ-1) → `scoresKind = "probs"`.
+  - Scores: `answers.next_move.probabilities`, a map of action → probability (confirmed in Phase 0, OQ-1; see `docs/decision-response-sample.json`) → `scoresKind = "probs"`. The response also has `answers.next_move.confidence` (one number); it is not used.
   - If the response has no scores: one-hot on `pick`, `scoresKind = "pickOnly"`. The HUD labels this "pick only".
 - **AI-9** Non-blocking (realtime mode):
   - At most one call in flight. Each brain tick uses the latest completed answer.
@@ -447,9 +447,9 @@ Env vars (see `.env.example`): `PORT, ADMIN_KEY, JOIN_SECRET, PHONE_URL, ROUND_S
 
 | ID | Question | Resolved by |
 |---|---|---|
-| OQ-1 | Field name of per-option scores in Decision responses | Phase 0 raw response |
-| OQ-2 | Decision p95 from Azure and from a home network | Phase 0 latency test |
-| OQ-3 | Does a 2nd question (`threat_level`) add latency? | Phase 0 (1 vs 2 questions) |
+| OQ-1 | Field name of per-option scores in Decision responses | **Resolved:** `answers.next_move.probabilities` (docs/results/phase0.md) |
+| OQ-2 | Decision p95 from Azure and from a home network | **Resolved (home):** p95 196–206 ms → `BRAIN_TICK_MS=500` (docs/results/phase0.md) |
+| OQ-3 | Does a 2nd question (`threat_level`) add latency? | **Resolved:** +11 ms p95, but it shifts picks toward `guard`; keep `DECISION_ASK_THREAT=false` (docs/results/phase0.md) |
 | OQ-4 | Final game name | Ron |
 | OQ-5 | Plano date, crowd size, slot length; main-talk crowd size | Ron |
 | OQ-6 | Coach's Foundry chat model | Ron |
