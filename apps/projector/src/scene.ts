@@ -15,13 +15,14 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import "@babylonjs/core/Rendering/outlineRenderer"; // side effect: enables mesh.renderOutline (spotlight, SOLO-8)
 import { ARENA_HALF, EXIT, RACKS, SPOTLIGHT_MAX_HUMANS } from "@bugswarm/shared";
 import { createFx } from "./fx.ts";
+import type { Audio } from "./audio.ts";
 import { spread, type Spot } from "./spread.ts";
 import { detectEvent, nearestRack, type BugSnap } from "./fx-events.ts";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
 interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot }
 
-export function createScene(canvas: HTMLCanvasElement) {
+export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0.043, 0.051, 0.071, 1);
@@ -62,7 +63,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     const cap = MeshBuilder.CreateBox(`${r.id}-cap`, { width: 2.5, depth: 1.5, height: 0.15 }, scene);
     cap.position.set(r.x, RACK_H + 0.05, r.z);
     cap.material = capMat;
-    return { box, cap, frac: 1, label: null as HTMLDivElement | null, bumpAt: -1e9, arrow: "" };
+    return { box, cap, frac: 1, label: null as HTMLDivElement | null, bumpAt: -1e9, arrow: "", locked: false };
   });
 
   // Exit port.
@@ -149,15 +150,18 @@ export function createScene(canvas: HTMLCanvasElement) {
       fx.fly(rk.cap.position, at.add(new Vector3(0, 1.5, 0)), human ? 320 : 220);
       fx.burst(rk.cap.position, "gold", human ? 12 : 4, 5);
       if (human) fx.pop(at.add(new Vector3(0, 0, -1.6)), "GOT ONE!", "#F0E442", toCss);
+      audio?.play("pickup", { quiet: !human });
     } else if (ev === "deliver") {
       fx.fly(at.add(new Vector3(0, 1.5, 0)), new Vector3(EXIT.x, 0.4, EXIT.z), 240, () => {
         exitBumpAt = performance.now();
+        audio?.play("deliver", { quiet: !human });
         fx.burst(new Vector3(EXIT.x, 0.6, EXIT.z), "gold", human ? 22 : 8, 8);
         fx.ring(new Vector3(EXIT.x, 0, EXIT.z), human ? 5 : 3, "green", 550);
       });
       fx.pop(new Vector3(EXIT.x, 4.5, EXIT.z), human ? `+1 ${bug.name}` : "+1", human ? bug.color : "#F0E442", toCss);
     } else {
       fx.burst(at.add(new Vector3(0, 0.5, 0)), "spark", human ? 14 : 6, 7);
+      audio?.play("zap", { quiet: !human });
       fx.ring(at, 1.6, "spark", 350);
       if (human) fx.shake(0.25);
       if (ev === "zapDrop") {
@@ -267,6 +271,8 @@ export function createScene(canvas: HTMLCanvasElement) {
       rk.box.position.y = (RACK_H * rk.frac) / 2;
       rk.cap.position.y = RACK_H * rk.frac + 0.05;
       const locked = playing && simNow < r.firewalledUntil;
+      if (locked && !rk.locked) audio?.play("firewall");
+      rk.locked = locked;
       rk.cap.material = locked ? lockedMat : capMat;
       // A pickup (or a token coming home) bounces the cap and flashes an arrow by the count.
       const bump = Math.max(0, 1 - (nowMs - rk.bumpAt) / 450);
@@ -285,7 +291,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       const feet = guardian.position.add(new Vector3(0, -1.3, 0));
       guardianLabel = placeLabel(guardianLabel, playing ? String(g.action).toUpperCase() : null, feet, "#f4f4f5", true);
       if (g.lastShockwaveAt !== lastShock) {
-        if (g.lastShockwaveAt > 0 && lastShock !== -1) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); }
+        if (g.lastShockwaveAt > 0 && lastShock !== -1) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); }
         lastShock = g.lastShockwaveAt;
       }
     }
