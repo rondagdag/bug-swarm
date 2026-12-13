@@ -29,7 +29,8 @@ export class DecisionError extends Error {
 
 export interface DecisionClient {
   readonly optionSetId: string;
-  call(view: GuardianView): Promise<DecisionAnswer & { ms: number }>;
+  /** `set` overrides the client's option set for this call (Coach-approved wording, CO-5). */
+  call(view: GuardianView, set?: OptionSet): Promise<DecisionAnswer & { ms: number }>;
 }
 
 const THREAT_QUESTION = {
@@ -84,7 +85,7 @@ export function createDecisionClient(o: DecisionClientOpts): DecisionClient {
 
   return {
     optionSetId: set.id,
-    async call(view) {
+    async call(view, callSet = set) {
       const t0 = performance.now();
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), o.timeoutMs);
@@ -103,7 +104,7 @@ export function createDecisionClient(o: DecisionClientOpts): DecisionClient {
           res = await doFetch(url, {
             method: "POST",
             headers: { "Content-Type": "application/json", Accept: "application/json", ...auth },
-            body: JSON.stringify(buildRequest(view, o.deployment, set, o.askThreat)),
+            body: JSON.stringify(buildRequest(view, o.deployment, callSet, o.askThreat)),
             signal: ctrl.signal,
           });
         } catch (e) {
