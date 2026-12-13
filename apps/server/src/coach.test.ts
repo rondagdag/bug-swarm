@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OPTION_SET_V1, type GuardianView, type RoundResult } from "@bugswarm/shared";
-import { MomentTracker, applyProposal, askCoach, checkProposal, offlineSummary, withOptionSet } from "./coach.ts";
+import { MomentTracker, applyProposal, askCoach, checkProposal, offlineSummary, wakeCoach, withOptionSet } from "./coach.ts";
 import type { DecisionClient } from "./brains/decision/client.ts";
 
 const result = (o: Partial<RoundResult> = {}): RoundResult => ({
@@ -101,5 +101,14 @@ describe("askCoach (CO-1..CO-4)", () => {
     expect(t).toContain("Round 2 (Decision): the Guardian lost, keeping 40%");
     expect(t).toContain("Favourite move: reboot");
     expect(t.length).toBeLessThanOrEqual(280);
+  });
+});
+
+describe("wakeCoach", () => {
+  it("pings /health and swallows errors", async () => {
+    const urls: string[] = [];
+    wakeCoach("http://coach", (async (u: string) => { urls.push(u); throw new Error("down"); }) as unknown as typeof fetch);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(urls).toEqual(["http://coach/health"]);
   });
 });

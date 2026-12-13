@@ -75,6 +75,22 @@ infra/deploy.sh
 
 The script turns on the app's managed identity and gives it `Cognitive Services User` on that resource. You need Owner or User Access Administrator on it to grant the role. Give it a few minutes, then press key 3 and look for `DECISION` (not `FALLBACK`) on the projector.
 
+### With the Coach (Phase 6)
+
+The same script deploys the Coach as a second app, `bug-swarm-coach`, in the same environment. It runs on **internal ingress** only, so just the game server can reach it. It scales from 0 to 1 replica, wakes when a round starts, and is reached through a shared `COACH_KEY` secret. The script sets `COACH_URL` and `COACH_KEY` on the game app for you.
+
+```bash
+# Real model: a chat deployment on the same Foundry resource as Decision (e.g. gpt-4.1-mini)
+DECISION_RESOURCE_ID=... AZURE_ENDPOINT=... DEPLOYMENT_NAME=... \
+COACH_DEPLOYMENT=gpt-4.1-mini \
+infra/deploy.sh
+```
+
+- Without `COACH_DEPLOYMENT` the Coach runs its scripted model: the full agent loop runs with no Azure calls and no cost.
+- With it, the Coach's managed identity gets `Cognitive Services OpenAI User` on `DECISION_RESOURCE_ID`. Allow a few minutes for the role to apply.
+- `COACH_DEPLOY=0 infra/deploy.sh` skips the Coach. A failed Coach step never fails the game deploy. The game then shows its offline summary after each round.
+- Cold start: the game pings the Coach's `/health` at round start, so it has the whole round to wake up.
+
 ### Check it
 
 ```bash

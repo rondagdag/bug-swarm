@@ -27,7 +27,7 @@ import { realtimeDecisionBrain, type RealtimeDecisionBrain } from "../brains/dec
 import { Breaker, CallBudget, shownState } from "../brains/decision/breaker.ts";
 import { dailyBudget, decisionClient } from "../brains/decision/runtime.ts";
 import { TickLog, Window } from "../log.ts";
-import { MomentTracker, applyProposal, askCoach, offlineSummary, withOptionSet } from "../coach.ts";
+import { MomentTracker, applyProposal, askCoach, offlineSummary, wakeCoach, withOptionSet } from "../coach.ts";
 import { botContext, botStreams, greedy, type Policy } from "../sim/bots.ts";
 import { aimFor } from "./aim.ts";
 import { CloseCalls, RALLY_COOLDOWN_MS, RALLY_MS, botsWanted, followerInput, pickFollowers, policiesByRank, type CloseCallKind, type Rally } from "./solo.ts";
@@ -402,6 +402,7 @@ export class ArenaRoom extends Room {
     this.state.brain = name;
     this.state.optionSet = this.decision ? this.optionSet.id : "v1";
     this.moments.reset(this.world.now);
+    if (config.coachUrl) wakeCoach(config.coachUrl); // a scaled-to-zero Coach warms up during the round
     this.ticks = 0; this.fallbackTicks = 0;
     this.log.start(this.world.round, { brain: name, optionSet: this.state.optionSet, n: this.world.bugs.size, bots: this.bots.size, seed, brainTickMs: config.brainTickMs, breaker: this.state.guardian.breaker });
     this.brainTick();

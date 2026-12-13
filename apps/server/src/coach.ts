@@ -141,3 +141,17 @@ export function applyProposal(set: OptionSet, p: CoachProposal, version: number)
 export function withOptionSet(base: DecisionClient, set: OptionSet): DecisionClient {
   return { optionSetId: set.id, call: (view) => base.call(view, set) };
 }
+
+/**
+ * Fire-and-forget GET /health at round start. A Coach that scaled to zero cold-starts during the round,
+ * so the review at round end doesn't spend its 8 s waking up. Errors are ignored.
+ */
+export function wakeCoach(url: string, fetchImpl: typeof fetch = fetch): void {
+  void doWake(url, fetchImpl);
+}
+async function doWake(url: string, fetchImpl: typeof fetch) {
+  try {
+    const res = await fetchImpl(`${url}/health`, { signal: AbortSignal.timeout(60_000) });
+    res.body?.cancel().catch(() => {});
+  } catch { /* the review at round end reports any real problem */ }
+}
