@@ -15,6 +15,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import "@babylonjs/core/Rendering/outlineRenderer"; // side effect: enables mesh.renderOutline (spotlight, SOLO-8)
 import { ARENA_HALF, EXIT, RACKS, SPOTLIGHT_MAX_HUMANS } from "@bugswarm/shared";
 import { fitCamera, reservedBoxes, type Framing } from "./framing.ts";
+import { applyHudScale } from "./hud.ts";
 import { createFx } from "./fx.ts";
 import type { Audio } from "./audio.ts";
 import { spread, type Spot } from "./spread.ts";
@@ -22,7 +23,7 @@ import { detectEvent, nearestRack, type BugSnap } from "./fx-events.ts";
 import { thoughtFor, thoughtText, actionWord, type Thought } from "./thought.ts";
 
 type Shape = "sphere" | "cube" | "cone" | "ring";
-interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number }
+interface View { mesh: Mesh; shape: Shape; token: Mesh; channel: Mesh; halo: Mesh; label: HTMLDivElement | null; lastPing: number; pulseUntil: number; name: string; prev?: BugSnap; spot: Spot; squad: Mesh; rallyUntil: number; hello: number }
 
 export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
@@ -34,9 +35,9 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
   const camera = new ArcRotateCamera("cam", -Math.PI / 2, 0.62, 60, cameraTarget.clone(), scene);
   camera.inputs.clear();
   // Keep the arena (and the spawn line) out from under the HUD panels at any window size.
-  // CSS pixels throughout, since the panels are sized in CSS pixels.
+  // CSS pixels throughout. The HUD scale is set first, so the panels' rects are final when the fit reads them.
   let framing: Framing;
-  const frame = () => { const w = window.innerWidth, h = window.innerHeight; framing = fitCamera(camera, w, h, reservedBoxes(w, h), cameraTarget); };
+  const frame = () => { const w = window.innerWidth, h = window.innerHeight; applyHudScale(w, h); framing = fitCamera(camera, w, h, reservedBoxes(w, h), cameraTarget); };
   frame();
   new HemisphericLight("sky", new Vector3(0, 1, 0), scene).intensity = 0.75;
   const sun = new DirectionalLight("sun", new Vector3(-0.4, -1, 0.6), scene);
@@ -181,6 +182,8 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     }
   }
 
+  const HELLO_MS = 4000;
+  let primed = false; // bugs already there when the projector (re)loads don't wave
   function sync(state: any, dtSec: number, nowMs: number) {
     const seen = new Set<string>();
     const playing = state?.phase === "playing";
@@ -212,7 +215,9 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
           // Rally: a ring in the leader's colour under each bot in their squad.
           const squad = MeshBuilder.CreateTorus(`sq-${id}`, { diameter: 1.25, thickness: 0.16, tessellation: 20 }, scene);
           squad.setEnabled(false); squad.isPickable = false;
-          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: 0, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 }, squad, rallyUntil: bug.rallyUntil ?? 0 };
+          // "That's you!": a phone that joins after the first frame waves for 4 s, so the new player spots their bug.
+          const hello = primed && !bug.bot ? nowMs + HELLO_MS : 0;
+          v = { mesh, shape, token, channel, halo, label: null, lastPing: bug.pingUntil, pulseUntil: hello, hello, name: bug.name, spot: { x: 0, z: 0, r: 0.45, ox: 0, oz: 0 }, squad, rallyUntil: bug.rallyUntil ?? 0 };
           views.set(id, v);
         }
       }
@@ -279,7 +284,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       }
       if (pulsing || lit) {
         if (!v.label) { v.label = document.createElement("div"); v.label.className = "label"; document.body.appendChild(v.label); }
-        v.label.textContent = v.name || "bot";
+        v.label.textContent = nowMs < v.hello ? `👋 ${v.name}` : v.name || "bot";
         v.label.style.color = bug.color;
         const p = project(v.mesh.position);
         v.label.style.left = `${(p.x / engine.getRenderWidth()) * 100}vw`;
@@ -287,6 +292,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       } else if (v.label) { v.label.remove(); v.label = null; }
     });
     spread(crowd, dtSec);
+    if (state?.bugs) primed = true;
     for (const [id, v] of views) if (!seen.has(id)) { v.mesh.dispose(); v.token.dispose(); v.channel.dispose(); v.halo.dispose(); v.squad.dispose(); v.label?.remove(); views.delete(id); }
 
     const simNow = state?.simNow ?? 0;
@@ -411,7 +417,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
         scene.render();
       });
       let refit = 0; // the fit takes up to ~150 ms, so wait for a window drag to settle
-      window.addEventListener("resize", () => { engine.resize(); clearTimeout(refit); refit = window.setTimeout(() => { frame(); camera.target.addInPlace(shakeNow); }, 150); }); // re-fit resets the target; keep the shake balanced
+      window.addEventListener("resize", () => { engine.resize(); applyHudScale(); clearTimeout(refit); refit = window.setTimeout(() => { frame(); camera.target.addInPlace(shakeNow); }, 150); }); // re-fit resets the target; keep the shake balanced
     },
   };
 }

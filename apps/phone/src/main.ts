@@ -3,7 +3,7 @@
  * or by room code while the presenter allows open join. Sends input on change, at most 10 Hz.
  */
 import { Client, type Room } from "@colyseus/sdk";
-import { BUG_COLOR_NAMES, DASH_COOLDOWN_SECONDS, STAR_GOALS, starsFor, type PhoneStatus } from "@bugswarm/shared";
+import { ASSIST_RADIUS_M, BUG_COLOR_NAMES, DASH_COOLDOWN_SECONDS, STAR_GOALS, assistInput, starsFor, type PhoneStatus } from "@bugswarm/shared";
 
 const MOVE_WORD: Record<string, string> = { hunt: "HUNTING", guard: "GUARDING", shockwave: "SHOCKWAVE", firewall: "FIREWALL", reboot: "REBOOTING" };
 const starText = (n: number) => "★".repeat(n) + "☆".repeat(STAR_GOALS.length - n);
@@ -60,12 +60,18 @@ function play(room: Room) {
   let status: PhoneStatus & { now: number } | null = null;
   let statusAt = 0;
 
+  let me = { color: "#ffffff", shape: "sphere" };
   room.onMessage("you", (you: { name: string; color: string; shape: string; rerollsLeft?: number }) => {
+    me = { color: you.color, shape: you.shape };
+    const card = $("card");
+    card.style.setProperty("--me", you.color);
+    card.style.setProperty("--me-bg", `color-mix(in srgb, ${you.color} 28%, #0b0d12)`);
     $("name").textContent = you.name;
     $("swatch").textContent = SHAPE_ICON[you.shape] ?? "●";
     $("swatch").style.color = you.color;
     $("swatch").setAttribute("aria-label", `your bug: ${BUG_COLOR_NAMES[you.color] ?? you.color} ${SHAPE_LABEL[you.shape] ?? you.shape}`);
     if (you.rerollsLeft === 0) ($("reroll") as HTMLButtonElement).disabled = true;
+    render();
   });
   room.onMessage("status", (s: PhoneStatus & { now: number }) => { status = s; statusAt = performance.now(); feel(s); render(); });
   room.onMessage("*", () => {});
@@ -117,23 +123,20 @@ function play(room: Room) {
     if (!status) return;
     $("score").textContent = String(status.score);
     const simNow = status.now + (performance.now() - statusAt);
-    const parts: string[] = [];
     const secs = Math.max(0, Math.ceil((status.respawnAt - simNow) / 1000));
+    renderCard(status, secs);
+    // The small line under your name: the same state in words (and what the e2e scripts read).
+    const parts: string[] = [];
     if (!status.alive) parts.push(status.entering ? `entering the arena in ${secs}s` : `zapped — back in ${secs}s`);
     else if (status.carrying) parts.push("GOT ONE! Run to the green exit ⬇");
     else if (status.channelPct > 0) parts.push(`hold still… grabbing ${status.channelPct}%`);
     else if (status.phase === "playing") parts.push(`go steal a token · ${status.timeLeft}s`);
-    else if (status.phase === "ended" && lastRound)
-      parts.push(`${lastRound.guardianWon ? "Guardian held" : "Bugs win!"} · you stole ${lastRound.yourTokens} ${starText(lastRound.stars ?? starsFor(lastRound.yourTokens))}`);
     else if (status.phase === "ended") parts.push("round over — next one soon");
     else parts.push("lobby — move around!");
-    if (status.nearRack) parts.push(`near ${status.nearRack.replace("_", " ")}`);
     $("status").textContent = parts.join(" · ");
     const play = $("sPlay");
     play.classList.toggle("carry", status.alive && status.carrying);
     play.classList.toggle("zapped", !status.alive && !status.entering && status.phase === "playing");
-    play.classList.toggle("grabbing", status.alive && !status.carrying && status.channelPct > 0);
-    ($("grab").firstElementChild as HTMLElement).style.width = `${status.channelPct}%`;
 
     // Danger sense (SOLO-5): the Guardian's move and distance; buzz at most once a second inside the danger zone.
     const playing = status.phase === "playing";
@@ -153,7 +156,6 @@ function play(room: Room) {
       $("goal").append(b, ` ${tokens}${next ? `/${next}` : ""} tokens`);
     }
     ($("reroll") as HTMLButtonElement).style.display = status.phase === "lobby" ? "" : "none";
-    $("howto").classList.toggle("on", status.phase === "lobby");
     // Rally squad: shown during rounds; lit while your squad follows you, greyed while it cools down.
     const rally = $("rally") as HTMLButtonElement;
     rally.style.display = playing ? "block" : "none";
@@ -164,6 +166,48 @@ function play(room: Room) {
     rally.textContent = squad > 0 ? `📣 SQUAD ×${squad}` : rallyLeft > 0 ? `📣 ${rallyLeft}s` : "📣 RALLY";
     // Only a "playing" status newer than the round end means a new round (statuses can lag the roundEnd message).
     if (status.phase === "playing" && lastRound && status.now > lastRound.at) lastRound = null;
+  }
+
+  // ---------- state card: one word, one colour, one arrow (big-room play) ----------
+  const COLOR_WORD = (c: string) => (BUG_COLOR_NAMES[c] ?? "").toUpperCase();
+  let lastCard = "";
+  function renderCard(s: PhoneStatus, secs: number) {
+    const card = $("card"), word = $("cWord"), sub = $("cSub"), big = $("cBig");
+    let st: string, w: string, html = "";
+    const aim = s.aim;
+    const steps = '<div class="steps"><span>1 grab at a rack</span><span>2 carry to the exit</span><span>3 dodge the red circle</span></div>';
+    if (s.phase === "lobby") {
+      st = "lobby"; w = "WARM-UP";
+      html = `Move around and find your <b>${COLOR_WORD(me.color)} ${SHAPE_ICON[me.shape] ?? "●"}</b> on the big screen.${steps}`;
+    } else if (s.phase === "ended") {
+      st = lastRound ? (lastRound.guardianWon ? "lose" : "win") : "wait";
+      w = lastRound ? (lastRound.guardianWon ? "GUARDIAN HELD" : "BUGS WIN!") : "ROUND OVER";
+      html = lastRound ? `You stole ${lastRound.yourTokens} ${starText(lastRound.stars ?? starsFor(lastRound.yourTokens))}<small>next round soon</small>` : "next round soon";
+    } else if (!s.alive) {
+      st = s.entering ? "wait" : "zap"; w = s.entering ? "GET READY" : "ZAPPED";
+      html = s.entering ? "you enter the arena in…" : "back in…";
+      big.textContent = String(secs);
+    } else if (s.carrying) {
+      st = "carry"; w = "RUN HOME";
+      html = aim ? `to the green exit · ${Math.round(aim.d)} m<small>follow the arrow</small>` : "to the green exit";
+    } else if (s.channelPct > 0) {
+      st = "grab"; w = "GRABBING";
+      html = "hold here…";
+      $("ringFill").setAttribute("stroke-dashoffset", String(251.3 * (1 - s.channelPct / 100)));
+    } else {
+      st = "go"; w = "GO GRAB";
+      if (!aim) html = "every rack is locked or empty<small>dodge and wait</small>";
+      else if (aim.d <= ASSIST_RADIUS_M) html = steering() ? `rack ${Math.round(aim.d)} m<small>let go: 🧲 auto-grab</small>` : "🧲 auto-grab<small>walking you in…</small>";
+      else html = `rack ${Math.round(aim.d)} m<small>follow the arrow</small>`;
+    }
+    if (aim && (st === "go" || st === "carry")) $("arrow").style.transform = `rotate(${Math.atan2(aim.x, aim.z) * 180 / Math.PI}deg)`;
+    if (card.dataset.s !== st) {
+      card.dataset.s = st;
+      if (st === "grab" && lastCard === "go") navigator.vibrate?.(15);
+      lastCard = st;
+    }
+    word.textContent = w;
+    sub.innerHTML = html; // only our own strings and numbers
   }
 
   // Dash cooldown ring.
@@ -193,7 +237,17 @@ function play(room: Room) {
     room.send("input", { dx: +dx.toFixed(2), dz: +dz.toFixed(2), dash: dashQueued });
     lastSent = { dx, dz }; lastSendAt = now; dashQueued = false;
   };
-  setInterval(() => send(), 100);
+  // Auto-grab assist: let go near a rack and the phone walks your bug in (input only; the sim rule is unchanged).
+  const steering = () => origin !== null || held.size > 0;
+  let assisting = false;
+  setInterval(() => {
+    if (!steering()) {
+      const s = status, a = s && s.phase === "playing" && s.alive && !s.carrying ? assistInput(s.aim) : null;
+      if (a) { dx = a.dx; dz = a.dz; assisting = true; }
+      else if (assisting) { dx = 0; dz = 0; assisting = false; }
+    }
+    send();
+  }, 100);
 
   stick.addEventListener("pointerdown", (e) => {
     pointerId = e.pointerId; stick.setPointerCapture(e.pointerId);
