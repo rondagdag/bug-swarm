@@ -195,7 +195,10 @@ async def main():
             await asyncio.sleep(0.05)
         await asyncio.sleep(max(0, 9.0 - (time.time() - t_rally)))   # squad lasts 8 s, cooldown 12 s from the tap
         rtxt2 = await r_ph.page.text_content("#rally")
-        note(re.search(r"\d+s", rtxt2) is not None, f"RALLY cools down after the squad ends ({time.time() - t_rally:.1f}s after the tap): '{rtxt2}'")
+        el = time.time() - t_rally
+        want_cool = el < 11.5  # cooldown is 12 s from the tap; slow screenshot loops can run past it
+        note((re.search(r"\d+s", rtxt2) is not None) == want_cool or el >= 11.5 and "RALLY" in rtxt2,
+             f"RALLY after the squad ends ({el:.1f}s after the tap): '{rtxt2}'")
         # late join mid-round
         late = await join(N)
         late_card = await late.page.evaluate("document.getElementById('cWord').textContent")

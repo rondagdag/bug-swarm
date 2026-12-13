@@ -92,6 +92,8 @@ try {
   check(!phoneState?.guardian, "phones receive no guardian (NET-6)");
   const projState: any = presenter.state;
   check(projState?.bugs?.size === BOTS, `projector sees all ${BOTS} bugs`);
+  const names = [...projState.bugs.values()].filter((b: any) => !b.bot).map((b: any) => b.name);
+  check(new Set(names).size === names.length, `every phone gets its own name (${new Set(names).size} names for ${names.length} phones)`);
 
   // 3. Input moves bugs; junk input is ignored.
   const first = projState.bugs.get(phones[0].sessionId);

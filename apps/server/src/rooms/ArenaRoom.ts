@@ -194,7 +194,7 @@ export class ArenaRoom extends Room {
   private joinBug(client: Client) {
     const sim = addBug(this.world, client.sessionId);
     const identity = this.nextIdentity++;
-    const bug = new Bug({ name: randomBugName(this.world.rng), xd: Math.round(sim.x * 10), zd: Math.round(sim.z * 10), alive: sim.alive, carrying: false, channelPct: 0, respawnAt: sim.respawnAt, score: 0, pingUntil: 0 });
+    const bug = new Bug({ name: this.freshName(), xd: Math.round(sim.x * 10), zd: Math.round(sim.z * 10), alive: sim.alive, carrying: false, channelPct: 0, respawnAt: sim.respawnAt, score: 0, pingUntil: 0 });
     this.applyIdentity(bug, identity);
     this.state.bugs.set(client.sessionId, bug);
     for (const viewer of this.clients) if (viewer.view && viewer !== client) viewer.view.add(bug);
@@ -295,6 +295,18 @@ export class ArenaRoom extends Room {
   }
 
   /** 8 colors x 4 shapes = 32 identities, assigned round-robin so neighbours differ (NFR-7). */
+  /**
+   * A name nobody in the room has (400 combinations: with 20 phones, ~4 in 10 rooms got a duplicate).
+   * Gives up after a few tries rather than loop; `avoid` also skips the caller's current name on a reroll.
+   */
+  private freshName(avoid = ""): string {
+    const taken = new Set<string>([avoid]);
+    this.state.bugs.forEach((b) => taken.add(b.name));
+    let name = randomBugName(this.world.rng);
+    for (let i = 0; i < 30 && taken.has(name); i++) name = randomBugName(this.world.rng);
+    return name;
+  }
+
   private applyIdentity(bug: Bug, identity: number) {
     bug.color = BUG_COLORS[identity % BUG_COLORS.length];
     bug.shape = BUG_SHAPES[Math.floor(identity / BUG_COLORS.length) % BUG_SHAPES.length];
@@ -328,7 +340,7 @@ export class ArenaRoom extends Room {
     if (!m || !bug || this.state.phase !== "lobby" || m.rerolls >= MAX_REROLLS) return;
     m.rerolls++;
     m.identity = this.nextIdentity++;
-    bug.name = randomBugName(this.world.rng);
+    bug.name = this.freshName(bug.name);
     this.applyIdentity(bug, m.identity);
     client.send("you", { name: bug.name, color: bug.color, shape: bug.shape, rerollsLeft: MAX_REROLLS - m.rerolls });
   }
