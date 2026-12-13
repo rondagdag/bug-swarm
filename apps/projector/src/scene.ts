@@ -270,7 +270,8 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       const base = bug.bot ? 0.75 : 1; // bots: grey and smaller (SOLO-2)
       const s = pulsing ? 1.6 + 0.5 * Math.sin(nowMs / 70) : base;
       v.mesh.scaling.setAll(s);
-      const lit = spotlight && !bug.bot && bug.alive !== false;
+      // The replay's hero (highlights.ts) gets the same outline and name tag.
+      const lit = (spotlight && !bug.bot || !!bug.hero) && bug.alive !== false;
       if (v.mesh.renderOutline !== lit) {
         v.mesh.renderOutline = lit;
         v.mesh.outlineColor = Color3.White();
@@ -278,7 +279,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       }
       if (pulsing || lit) {
         if (!v.label) { v.label = document.createElement("div"); v.label.className = "label"; document.body.appendChild(v.label); }
-        v.label.textContent = v.name;
+        v.label.textContent = v.name || "bot";
         v.label.style.color = bug.color;
         const p = project(v.mesh.position);
         v.label.style.left = `${(p.x / engine.getRenderWidth()) * 100}vw`;
@@ -321,7 +322,8 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
       bubble.update(playing ? thoughtFor({ brain: state.brain, brainSource: state.brainSource, scoresKind: state.scoresKind, guardian: g }) : null);
       if (playing) bubble.place(project(guardian.position.add(new Vector3(0, -1.3, 0))), engine.getRenderWidth(), engine.getRenderHeight());
       if (g.lastShockwaveAt !== lastShock) {
-        if (g.lastShockwaveAt > 0 && lastShock !== -1) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); }
+        // Only between two "playing" frames: switching to or from a replay changes it without a blast.
+        if (g.lastShockwaveAt > 0 && lastShock !== -1 && playing && wasPlaying) { blastStart = nowMs; blastRadius = g.shockwaveRadius || 6; fx.shake(0.7); audio?.play("shockwave"); }
         lastShock = g.lastShockwaveAt;
       }
     }

@@ -89,6 +89,27 @@
       .bar.na { opacity: 0.4; }
       .bar.na .pct { font-weight: 400; }
       .badge.fallback { background: var(--warn); color: #111; }
+      /* Instant replay (replay.ts): letterbox bars and a caption while the best moment plays back. */
+      .letterbox { position: fixed; left: 0; right: 0; height: 9vh; background: #000; z-index: 1; pointer-events: none; transform: scaleY(0); transition: transform 0.35s; }
+      #lbTop { top: 0; transform-origin: top; } #lbBottom { bottom: 0; transform-origin: bottom; }
+      body.replaying .letterbox { transform: scaleY(1); }
+      #replay { --u: var(--k, 1); position: fixed; top: 2.2vh; left: 50%; transform: translateX(-50%); z-index: 3; display: none; pointer-events: none; text-align: center;
+        font-size: calc(30px * var(--u)); font-weight: 900; letter-spacing: 0.04em; color: #fff; text-shadow: 0 2px 0 #000; }
+      body.replaying #replay { display: block; }
+      body.replaying #top, body.replaying #presenter, body.replaying #join { opacity: 0.25; }
+      #replay .rec { display: inline-block; width: 0.6em; height: 0.6em; border-radius: 50%; background: #D55E00; margin-right: 0.4em; animation: rec 1s steps(2) infinite; }
+      @keyframes rec { 50% { opacity: 0; } }
+      #replay .cap { color: #F0E442; }
+      #replayBar { width: calc(360px * var(--u)); height: calc(6px * var(--u)); margin: calc(6px * var(--u)) auto 0; background: #3f3f46; border-radius: 3px; overflow: hidden; }
+      #replayBar i { display: block; height: 100%; width: 0; background: #F0E442; }
+      #replay .skip { display: none; } body.presenter #replay .skip { display: block; }
+      #replay .skip { font-size: calc(16px * var(--u)); font-weight: 600; color: var(--quiet); letter-spacing: 0; margin-top: calc(4px * var(--u)); }
+      /* Highlight tiles on the results card. */
+      #result .highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 14px 0 6px; }
+      #result .tile { background: #18181b; border: 2px solid #3f3f46; border-radius: 12px; padding: 10px 14px; }
+      #result .tile .t { font-size: 18px; color: var(--quiet); font-weight: 700; }
+      #result .tile .big { font-size: 30px; font-weight: 900; color: #F0E442; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #result .tile .small { font-size: 17px; color: var(--ink); }
       #result { inset: 0; display: none; align-items: center; justify-content: center; }
       #result .panel { min-width: 640px; max-width: 900px; font-size: 26px; line-height: 1.45; padding: 28px 36px; }
       #result h2 { margin: 0 0 6px; font-size: 52px; }
@@ -141,6 +162,9 @@
       <div class="head"><b>Guardian's options</b><span class="kind" id="scoresKind"></span></div>
       <div id="bars"></div>
     </div>
+    <div class="letterbox" id="lbTop"></div><div class="letterbox" id="lbBottom"></div>
+    <div id="replay" role="status" aria-live="polite"><span class="rec"></span>INSTANT REPLAY · <span class="cap" id="replayCaption"></span>
+      <div id="replayBar"><i></i></div><div class="skip">Enter to skip</div></div>
     <div id="notice" class="hud"><div class="panel" id="noticeText"></div></div>
     <div id="result" class="hud"><div class="panel" id="resultBody" role="status" aria-live="polite"></div></div>
     <script type="module" src="/src/main.ts"></script>

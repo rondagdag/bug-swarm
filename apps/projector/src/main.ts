@@ -9,6 +9,8 @@ import QRCode from "qrcode";
 import { ACTIONS, BOT_TARGET_MAX, GUARDIAN_WIN_KEEP_PCT, type Action, type RoundResult } from "@bugswarm/shared";
 import { createScene } from "./scene.ts";
 import { createAudio } from "./audio.ts";
+import { HighlightTracker, type Highlights } from "./highlights.ts";
+import { createPlayer, createRecorder } from "./replay.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const KEY_STORE = "bs.presenterKey", ROOM_STORE = "bs.roomId";
@@ -142,7 +144,7 @@ async function main() {
       $("brain").className = "badge" + (src === "FALLBACK" ? " fallback" : "");
       $("threat").textContent = String(state.guardian?.threat ?? "low").toUpperCase();
     }
-    if (state.phase === "playing") $("result").style.display = "none";
+    if (state.phase === "playing") { $("result").style.display = "none"; if (player.active) endReplay(false); }
     renderBars();
   };
 
@@ -190,8 +192,60 @@ async function main() {
     audio.music(phase === "playing", phase === "playing" ? heat : 0);
   });
 
+  // ---------- highlight reel: record what we draw, replay the best moment at round end ----------
+  const tracker = new HighlightTracker();
+  const recorder = createRecorder();
+  const player = createPlayer(recorder);
+  let recRound = -1;
+  room.onStateChange(() => {
+    if (state.phase !== "playing") return;
+    if (state.round !== recRound) { recRound = state.round; tracker.reset(); recorder.reset(); }
+    const got = recorder.record(state);
+    if (got) tracker.add(got.frame);
+  });
+  const endReplay = (finish: boolean) => {
+    document.body.classList.remove("replaying");
+    player.stop(finish);
+  };
+  const replayTick = () => {
+    if (!player.active) return;
+    ($("replayBar").querySelector("i") as HTMLElement).style.width = `${Math.round(player.progress() * 100)}%`;
+    requestAnimationFrame(replayTick);
+  };
+  const onRoundResult = (r: RoundResult) => {
+    const h = tracker.result();
+    if (!h.replay || !recorder.frames.length) { showResult(r, h); return; }
+    $("replayCaption").textContent = h.replay.caption;
+    document.body.classList.add("replaying");
+    audio.play("rally"); // a whoosh into the replay
+    player.play(h.replay, state, () => { document.body.classList.remove("replaying"); showResult(r, h); });
+    requestAnimationFrame(replayTick);
+  };
+
+  /** The three highlight tiles on the results card. */
+  const highlightTiles = (h: Highlights) => {
+    const tiles: [string, string, string][] = [];
+    if (h.mvp) tiles.push(["🏆 MVP", h.mvp.name, `${h.mvp.tokens} token${h.mvp.tokens === 1 ? "" : "s"} stolen${h.mvp.zaps ? ` · zapped ${h.mvp.zaps}×` : " · never zapped"}`]);
+    if (h.heist) tiles.push(["💰 Biggest heist", `${h.heist.count} tokens`, `in ${Math.max(1, Math.round((h.heist.to - h.heist.from) / 1000))} seconds`]);
+    if (h.close) tiles.push(["😱 Closest call", h.close.name, h.close.gapM < 0.1 ? "brushed the zap ring and got away" : `${h.close.gapM} m from a zap, and got away`]);
+    else if (h.combo) tiles.push(["🤖 Guardian combo", `${h.combo.count} zaps`, `in ${Math.max(1, Math.round((h.combo.to - h.combo.from) / 1000))} seconds`]);
+    if (!tiles.length) return null;
+    const wrap = document.createElement("div");
+    wrap.className = "highlights";
+    for (const [title, big, small] of tiles) {
+      const t = document.createElement("div");
+      t.className = "tile";
+      const a = document.createElement("div"); a.className = "t"; a.textContent = title;
+      const b = document.createElement("div"); b.className = "big"; b.textContent = big;
+      const c = document.createElement("div"); c.className = "small"; c.textContent = small;
+      t.append(a, b, c);
+      wrap.append(t);
+    }
+    return wrap;
+  };
+
   // ---------- results card (G-20) ----------
-  const showResult = (r: RoundResult) => {
+  const showResult = (r: RoundResult, hl?: Highlights) => {
     audio.play(r.guardianWon ? "lose" : "win"); // the crowd plays the bugs: their win gets the fanfare
     const body = $("resultBody");
     body.replaceChildren();
@@ -201,6 +255,8 @@ async function main() {
     const line = document.createElement("div");
     line.textContent = `Round ${r.round} · ${r.brain.toUpperCase()} brain · kept ${r.tokensKept}/${r.tokensTotal} tokens (${r.keptPct}%) · ${r.zaps} zap${r.zaps === 1 ? "" : "s"} · ${r.n - (r.bots ?? 0)} player${r.n - (r.bots ?? 0) === 1 ? "" : "s"}${r.bots ? ` + ${r.bots} bot${r.bots === 1 ? "" : "s"}` : ""}`;
     body.append(h, line);
+    const tiles = hl ? highlightTiles(hl) : null;
+    if (tiles) body.append(tiles);
     if (r.topThieves.length) {
       const t = document.createElement("table");
       const cap = document.createElement("div"); cap.className = "quiet"; cap.textContent = "Top thieves";
@@ -221,12 +277,13 @@ async function main() {
     body.append(acts);
     $("result").style.display = "flex";
   };
-  room.onMessage("roundResult", showResult);
+  room.onMessage("roundResult", onRoundResult);
 
   // ---------- presenter keys (PJ-4) ----------
   if (role === "presenter") {
     let resetArmedAt = 0;
     $("presenter").style.display = "block";
+    document.body.classList.add("presenter"); // shows "Enter to skip" on the replay
     $("pSound").textContent = audio.muted ? "off" : "on";
     window.addEventListener("keydown", (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; // held keys and browser shortcuts aren't commands
@@ -239,7 +296,11 @@ async function main() {
         if (Date.now() - resetArmedAt < 2000) { room.send("presenter", { cmd: "reset" }); resetArmedAt = 0; $("result").style.display = "none"; }
         else resetArmedAt = Date.now();
       }
-      if (k === "escape" || k === "enter") $("result").style.display = "none";
+      if (k === "escape" || k === "enter") {
+        // During a replay: skip straight to the results card. Otherwise: close the card.
+        if (player.active) endReplay(true);
+        else $("result").style.display = "none";
+      }
       if (k === "l") room.send("presenter", { cmd: "lock" });
       if (k === "j") room.send("presenter", { cmd: "openJoin" });
       if (k === "o") room.send("presenter", { cmd: "forceOffline" });  // AI-13: demo the fallback
@@ -257,7 +318,8 @@ async function main() {
 
   room.onLeave(() => $("conn").textContent = "disconnected — reload to reconnect");
 
-  scene.run(() => state);
+  // While a replay runs, the scene draws recorded frames; when it ends it calls back to show the results card.
+  scene.run(() => (player.active ? player.state(performance.now()) ?? state : state));
 }
 
 main();
