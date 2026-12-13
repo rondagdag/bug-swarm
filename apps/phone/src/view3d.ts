@@ -37,7 +37,7 @@ const CAM_LIMIT = ARENA_HALF - 0.6; // the camera stays inside the walls, so it 
 
 export function createView3d(canvas: HTMLCanvasElement, room: { state: any; sessionId: string }, myColor: () => string): View3d {
   const engine = new Engine(canvas, true, { powerPreference: "low-power", stencil: false, preserveDrawingBuffer: false, antialias: true }, false);
-  engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 2));
+  engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 1.5)); // full-screen landscape: 1.5x is sharp enough and much cheaper
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0.043, 0.051, 0.071, 1);
   scene.skipPointerMovePicking = true;

@@ -332,17 +332,19 @@ function play(room: Room) {
   // ---------- optional 3D view (#68), off by default ----------
   const btn3d = $("v3d") as HTMLButtonElement;
   let loading3d = false;
-  const set3d = async (on: boolean) => {
+  const set3d = async (on: boolean, gesture = false) => {
     if (loading3d || on === !!v3d) return;
     btn3d.setAttribute("aria-pressed", String(on));
     localStorage.setItem(VIEW3D_STORE, on ? "1" : "0");
     if (!on) {
       v3d?.dispose(); v3d = null;
+      unlockLandscape();
       document.body.classList.remove("v3d");
       room.send("view3d", { on: false });
       return;
     }
     loading3d = true;
+    if (gesture) lockLandscape(); // needs the tap itself (user gesture), so before any await
     try {
       document.body.classList.add("v3d");
       room.send("view3d", { on: true });
@@ -354,8 +356,23 @@ function play(room: Room) {
       room.send("view3d", { on: false });
     } finally { loading3d = false; }
   };
-  btn3d.addEventListener("click", () => set3d(!v3d));
+  btn3d.addEventListener("click", () => set3d(!v3d, true));
   if (localStorage.getItem(VIEW3D_STORE) === "1" || FORCE_3D) set3d(true);
+}
+
+// ---------- landscape for the 3D view (#68) ----------
+// Android Chrome can lock landscape, but only in fullscreen. iOS Safari can't lock at all, so the
+// layout adapts instead (CSS) and portrait shows a "turn sideways" hint. Failures are fine: it's a nicety.
+function lockLandscape() {
+  const o: any = (screen as any).orientation;
+  if (!o?.lock || !document.documentElement.requestFullscreen) return;
+  document.documentElement.requestFullscreen({ navigationUI: "hide" })
+    .then(() => o.lock("landscape"))
+    .catch(() => { /* not allowed here (iOS, desktop, in-app browser) */ });
+}
+function unlockLandscape() {
+  try { (screen as any).orientation?.unlock?.(); } catch { /* ignore */ }
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
 
 // ---------- screen wake lock (PH-5) ----------
