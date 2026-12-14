@@ -123,6 +123,11 @@ export class ArenaRoom extends Room {
     this.clock.setInterval(() => this.sendStatus(), 1000 / STATUS_HZ);
     this.clock.setInterval(() => this.updateNear(), 1000 / NEAR_HZ);
     this.clock.setInterval(() => this.brainTick(), config.brainTickMs);
+    // Keep the Decision token and connection warm while the room is open (lobby included), so a key-3
+    // round doesn't open with ~12 s of FALLBACK while a cold managed-identity token trips the breaker.
+    const warmDecision = () => { decisionClient()?.warm?.().catch(() => {}); };
+    warmDecision();
+    this.clock.setInterval(warmDecision, 4 * 60_000);
 
     this.onMessage("input", (client, msg) => this.onInput(client, msg));
     this.onMessage("reroll", (client) => this.onReroll(client));
@@ -465,6 +470,7 @@ export class ArenaRoom extends Room {
     this.state.optionSet = this.decision ? this.optionSet.id : "v1";
     this.moments.reset(this.world.now);
     if (config.coachUrl) wakeCoach(config.coachUrl); // a scaled-to-zero Coach warms up during the round
+    if (name === "decision") decisionClient()?.warm?.().catch(() => {}); // fresh socket; token is normally cached by now
     this.ticks = 0; this.fallbackTicks = 0;
     this.log.start(this.world.round, { brain: name, optionSet: this.state.optionSet, n: this.world.bugs.size, bots: this.bots.size, seed, brainTickMs: config.brainTickMs, breaker: this.state.guardian.breaker });
     this.brainTick();
