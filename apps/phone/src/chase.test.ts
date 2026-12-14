@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chaseHeading, screenDeg, stickToWorld, wrap } from "./chase.ts";
+import { goalHeading, screenDeg, stickCurve, stickToWorld, wrap } from "./chase.ts";
 
 const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(1e-9);
 
@@ -16,25 +16,31 @@ describe("stickToWorld", () => {
   });
 });
 
-describe("chaseHeading", () => {
-  it("holds still while the bug stands still", () => {
-    expect(chaseHeading(0.3, 2, 0, 0.1)).toBe(0.3);
-  });
-  it("swings toward the walk, the short way round", () => {
-    const h = chaseHeading(3, -3, 5, 0.1); // 3 → -3 rad is a short hop across ±π
-    expect(Math.abs(wrap(h - 3))).toBeLessThan(0.1);
-    expect(wrap(h - 3)).toBeGreaterThan(0);
-  });
-  it("catches up in about a second", () => {
-    let h = 0; for (let i = 0; i < 30; i++) h = chaseHeading(h, 1.5, 5, 1 / 30);
-    expect(h).toBeGreaterThan(1.3);
-  });
-});
-
 describe("screenDeg", () => {
   it("points the card arrow relative to the camera", () => {
     close(screenDeg(0, 1, 0), 0);
     close(screenDeg(1, 0, 0), 90);
     close(screenDeg(1, 0, Math.PI / 2), 0); // a target east, camera looking east: straight up
+  });
+});
+
+describe("goalHeading", () => {
+  it("faces the towers (north) while empty-handed and never turns with the walk", () => {
+    let h = 0; for (let i = 0; i < 60; i++) h = goalHeading(h, false, 1 / 30);
+    expect(h).toBe(0);
+  });
+  it("turns to face the exit (south) after a grab, in about a second", () => {
+    let h = 0; for (let i = 0; i < 45; i++) h = goalHeading(h, true, 1 / 30);
+    expect(Math.abs(wrap(h - Math.PI))).toBeLessThan(0.2);
+  });
+});
+
+describe("stickCurve", () => {
+  it("ignores tiny thumb drift", () => {
+    expect(stickCurve(0.05, 0.08)).toEqual({ x: 0, y: 0 });
+  });
+  it("reaches full speed at 60% of the throw and keeps the direction", () => {
+    const f = stickCurve(0, 0.6); close(f.x, 0); close(f.y, 1);
+    const d = stickCurve(0.5, 0.5); close(Math.hypot(d.x, d.y), 1); close(d.x, d.y);
   });
 });

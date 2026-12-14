@@ -12,12 +12,24 @@ export function wrap(a: number): number {
 }
 
 /**
- * Swings the camera heading toward where your bug is walking. Standing still keeps the view,
- * so the world doesn't spin while you wait. `rate` ≈ 1 / seconds to catch up (2.5 → ~0.4 s).
+ * Goal-facing camera (Ron's playtest, Dec 13: following the walk direction made the view spin).
+ * The camera faces your goal: the towers (north) while empty-handed, the exit (south) while carrying.
+ * It turns only at that switch, slowly (~1 s), so while you steer the world never rotates.
  */
-export function chaseHeading(h: number, moveHeading: number, speed: number, dt: number, rate = 2.5): number {
-  if (speed < 1) return h;
-  return wrap(h + wrap(moveHeading - h) * (1 - Math.exp(-dt * rate)));
+export function goalHeading(h: number, carrying: boolean, dt: number, rate = 2): number {
+  const target = carrying ? Math.PI : 0;
+  return wrap(h + wrap(target - h) * (1 - Math.exp(-dt * rate)));
+}
+
+/**
+ * Stick response for 3D: a small dead zone, and full speed at 60% of the throw, so a short thumb
+ * movement already walks at full speed (the sim speed is stick length × 6 m/s). Keeps the direction.
+ */
+export function stickCurve(x: number, y: number, dead = 0.12, full = 0.6): { x: number; y: number } {
+  const len = Math.hypot(x, y);
+  if (len <= dead) return { x: 0, y: 0 };
+  const k = Math.min(1, (len - dead) / (full - dead)) / len;
+  return { x: x * k, y: y * k };
 }
 
 /**

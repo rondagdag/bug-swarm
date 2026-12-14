@@ -3,7 +3,7 @@
  * or by room code while the presenter allows open join. Sends input on change, at most 10 Hz.
  */
 import { Client, type Room } from "@colyseus/sdk";
-import { screenDeg, stickToWorld } from "./chase.ts";
+import { screenDeg, stickCurve, stickToWorld } from "./chase.ts";
 import type { View3d } from "./view3d.ts";
 import { ASSIST_RADIUS_M, BUG_COLOR_NAMES, DASH_COOLDOWN_SECONDS, STAR_GOALS, assistInput, starsFor, type PhoneStatus } from "@bugswarm/shared";
 
@@ -248,7 +248,8 @@ function play(room: Room) {
   let stickH = 0;
   const setStick = (x: number, y: number) => {
     if (!v3d) { dx = x; dz = y; return; }
-    const w = stickToWorld(x, y, stickH);
+    const c = stickCurve(x, y);
+    const w = stickToWorld(c.x, c.y, stickH);
     dx = Math.max(-1, Math.min(1, w.dx)); dz = Math.max(-1, Math.min(1, w.dz));
   };
 

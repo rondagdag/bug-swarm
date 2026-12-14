@@ -21,7 +21,7 @@ import { ARENA_HALF, EXIT, RACKS } from "@bugswarm/shared";
 // left for after the projector reskin PR lands so the two don't conflict.
 import { angleTo, buildBeetleKit, buildTower, buildTowerKit, dressBeetle, disposeBeetle, lightsFor, makeMat, setTowerLights, yawFor, type BeetleParts, type Shape } from "../../projector/src/models.ts";
 import { createRobot } from "../../projector/src/robot.ts";
-import { chaseHeading } from "./chase.ts";
+import { goalHeading } from "./chase.ts";
 import { outOfTower, towerBlocks } from "./draw.ts";
 
 export interface View3d {
@@ -156,8 +156,9 @@ export function createView3d(canvas: HTMLCanvasElement, room: { state: any; sess
     // Chase cam: swings behind your bug as it moves (chase.ts), eased so it never whips around.
     const me = views.get(room.sessionId);
     if (me) {
-      // yawFor() faces the model's -z front along the walk, so the walk heading is yaw + π.
-      heading = chaseHeading(heading, me.yaw + Math.PI, me.speed, dt);
+      // The camera faces your goal (towers, or the exit while carrying), not your walk: see chase.ts.
+      const myBug = room.state?.bugs?.get(room.sessionId);
+      heading = goalHeading(heading, !!myBug?.carrying && myBug?.alive !== false, dt);
       const fx = Math.sin(heading), fz = Math.cos(heading);
       const p = me.mesh.position;
       const clamp = (v: number) => Math.max(-CAM_LIMIT, Math.min(CAM_LIMIT, v));
