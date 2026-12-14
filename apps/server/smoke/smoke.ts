@@ -151,11 +151,17 @@ try {
   const lockedCode = await fetch(`${url}/api/join?code=${lobby.roomCode}`);
   check(lockedCode.status === 404, "a locked room hides its typed code");
 
-  // 6. Spectator seats are capped so they can't crowd out the presenter.
+  // 6. Spectators need the spectator link (the room ID alone is in every QR code), and their seats are capped.
+  const sTok = new URLSearchParams(lobby.spectateQuery).get("s");
+  let bare = true;
+  try { await new Client(url).joinById(roomId, { role: "spectator" }); } catch { bare = false; }
+  let withJoinToken = true;
+  try { await new Client(url).joinById(roomId, { role: "spectator", token }); } catch { withJoinToken = false; }
+  check(!bare && !withJoinToken, "the room ID alone (or a phone's join token) doesn't open the spectator view");
   const spectators = [];
-  for (let i = 0; i < 8; i++) spectators.push(await new Client(url).joinById(roomId, { role: "spectator" }));
+  for (let i = 0; i < 8; i++) spectators.push(await new Client(url).joinById(roomId, { role: "spectator", token: sTok }));
   let ninth = true;
-  try { await new Client(url).joinById(roomId, { role: "spectator" }); } catch { ninth = false; }
+  try { await new Client(url).joinById(roomId, { role: "spectator", token: sTok }); } catch { ninth = false; }
   check(spectators.length === 8 && !ninth, "the 9th spectator is turned away");
   for (const s of spectators) await s.leave();
 

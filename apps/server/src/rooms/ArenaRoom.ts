@@ -145,6 +145,8 @@ export class ArenaRoom extends Room {
       return { role };
     }
     if (role === "spectator") {
+      // The room ID is in every phone's QR link, so it alone must not open the full-world view (security review).
+      if (!verifyJoinToken(this.spectateId(), options.token, config.joinSecret)) throw new ServerError(403, "Invalid spectator link.");
       if (this.clients.filter((c) => (c.auth as Auth | undefined)?.role === "spectator").length >= MAX_SPECTATORS)
         throw new ServerError(429, "Too many spectators.");
       return { role };
@@ -201,7 +203,11 @@ export class ArenaRoom extends Room {
   lobbyInfo() {
     const token = config.joinSecret ? joinToken(this.roomId, config.joinSecret) : "";
     const base = config.phoneUrl || "";
-    return { roomCode: this.state.roomCode, joinPath: `${base}/?r=${encodeURIComponent(this.roomId)}&j=${token}`, hasPhoneUrl: !!config.phoneUrl };
+    const spectate = config.joinSecret ? joinToken(this.spectateId(), config.joinSecret) : "";
+    return {
+      roomCode: this.state.roomCode, joinPath: `${base}/?r=${encodeURIComponent(this.roomId)}&j=${token}`, hasPhoneUrl: !!config.phoneUrl,
+      spectateQuery: `?room=${encodeURIComponent(this.roomId)}&s=${spectate}`,
+    };
   }
 
   /** Used by GET /api/join?code=ABCD while open join is on. Differs from the QR token and rotates (see openJoinEpoch). */
@@ -209,6 +215,7 @@ export class ArenaRoom extends Room {
     return this.state.openJoin && !this.state.locked && config.joinSecret ? joinToken(this.openJoinId(), config.joinSecret) : null;
   }
 
+  private spectateId() { return `${this.roomId}:spectate`; }
   private openJoinId() { return `${this.roomId}:open:${this.openJoinEpoch}`; }
 
   private addAllBugs(viewer: Client) {
