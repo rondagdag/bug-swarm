@@ -70,6 +70,11 @@ def test_settings_pick_azure_only_when_endpoint_and_deployment_are_set():
     assert Settings.from_env(env).mode == "scripted"
 
 
+def test_reasoning_effort_is_opt_in():
+    assert Settings.from_env({}).reasoning_effort == ""  # gpt-4.1-mini rejects the parameter
+    assert Settings.from_env({"COACH_REASONING_EFFORT": " Low "}).reasoning_effort == "low"
+
+
 def test_dotenv_loads_the_nearest_file_without_overriding_real_vars(tmp_path, monkeypatch):
     deep = tmp_path / "apps" / "coach"
     deep.mkdir(parents=True)
