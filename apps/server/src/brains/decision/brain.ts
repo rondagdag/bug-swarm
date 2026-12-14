@@ -63,6 +63,7 @@ export function realtimeDecisionBrain(o: RealtimeOpts): RealtimeDecisionBrain {
   const fallback = rulesBrain();
   const stats = new DecisionStats();
   const gate = o.gate ?? { busy: false };
+  let lastLogAt = -Infinity;
   let latest: (DecisionAnswer & { ms: number; snapshotAt: number }) | null = null;
 
   function startCall(view: GuardianView) {
@@ -83,6 +84,12 @@ export function realtimeDecisionBrain(o: RealtimeOpts): RealtimeDecisionBrain {
         stats.failures++;
         stats.lastError = e.message;
         o.breaker.failure();
+        // Ops visibility (AI-11): which kind of failure trips the breaker. At most one line per 5 s.
+        const t = now();
+        if (t - lastLogAt >= 5000) {
+          lastLogAt = t;
+          console.warn(`decision call failed (${(e as { kind?: string }).kind ?? "error"}): ${e.message} [failures ${stats.failures}/${stats.calls}, breaker ${o.breaker.status}]`);
+        }
       },
     ).finally(() => { gate.busy = false; });
   }
