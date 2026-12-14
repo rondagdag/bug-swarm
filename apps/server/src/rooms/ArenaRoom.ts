@@ -98,6 +98,8 @@ export class ArenaRoom extends Room {
   private moments = new MomentTracker();
   /** Phones with the 3D view on (#68): the bug ids each one sees now. */
   private near3d = new Map<string, Set<string>>();
+  /** Latest 3D on/off each phone asked for, applied on the next near tick, so a message flood costs O(1) each. */
+  private want3d = new Map<string, boolean>();
 
   onCreate(options: { role?: string; key?: string }) {
     // Only the presenter can create a room (NET-1).
@@ -121,7 +123,7 @@ export class ArenaRoom extends Room {
     this.rebalanceBots();
     this.setSimulationInterval((dt) => this.tick(dt), SIM_STEP_MS);
     this.clock.setInterval(() => this.sendStatus(), 1000 / STATUS_HZ);
-    this.clock.setInterval(() => this.updateNear(), 1000 / NEAR_HZ);
+    this.clock.setInterval(() => { this.applyView3d(); this.updateNear(); }, 1000 / NEAR_HZ);
     this.clock.setInterval(() => this.brainTick(), config.brainTickMs);
     // Keep the Decision token and connection warm while the room is open (lobby included), so a key-3
     // round doesn't open with ~12 s of FALLBACK while a cold managed-identity token trips the breaker.
@@ -133,7 +135,8 @@ export class ArenaRoom extends Room {
     this.onMessage("reroll", (client) => this.onReroll(client));
     this.onMessage("ping", (client) => this.onPing(client));
     this.onMessage("rally", (client) => this.onRally(client));
-    this.onMessage("view3d", (client, msg) => this.onView3d(client, !!(msg as { on?: unknown } | null)?.on));
+    // Coalesced, not applied here: each toggle walks the state tree, so a flood used to stall the room (security review).
+    this.onMessage("view3d", (client, msg) => { if (this.meta.has(client.sessionId)) this.want3d.set(client.sessionId, !!(msg as { on?: unknown } | null)?.on); });
     this.onMessage("presenter", (client, msg) => this.onPresenter(client, msg as PresenterMsg));
     this.onMessage("*", () => { /* ignore unknown messages */ });
   }
@@ -347,6 +350,7 @@ export class ArenaRoom extends Room {
     this.botMemory.delete(id);
     this.rallies.delete(id);
     this.near3d.delete(id);
+    this.want3d.delete(id);
     for (const seen of this.near3d.values()) seen.delete(id); // the schema drops it from every view itself
     this.state.nBugs = this.state.bugs.size;
     this.state.nBots = this.bots.size;
@@ -354,6 +358,16 @@ export class ArenaRoom extends Room {
   }
 
   // ---------- phone 3D view (#68) ----------
+  /** Applies the latest 3D on/off request from each phone (at most one per phone per near tick). */
+  private applyView3d() {
+    if (!this.want3d.size) return;
+    for (const [id, on] of this.want3d) {
+      const client = this.clients.getById(id);
+      if (client) this.onView3d(client, on);
+    }
+    this.want3d.clear();
+  }
+
   /** A phone turns its 3D view on or off. Off (the default) means no world state at all, as before. */
   private onView3d(client: Client, on: boolean) {
     if (!this.meta.has(client.sessionId)) return; // humans' phones only
