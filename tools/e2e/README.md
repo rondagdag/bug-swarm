@@ -6,7 +6,7 @@ Drives a real browser: the projector as presenter plus 4 phone pages (mobile vie
 pip install playwright && python -m playwright install chromium
 npm run build
 npx tsx tools/fake-decision/server.ts &
-NODE_ENV=production PORT=2580 ADMIN_KEY=demo-key-123 JOIN_SECRET=demo-secret ROUND_SECONDS=60 \
+NODE_ENV=production PORT=2580 ADMIN_KEY=demo-presenter-key-0123 JOIN_SECRET=demo-join-secret-0123 ROUND_SECONDS=60 \
   AZURE_ENDPOINT=http://localhost:7071 DEPLOYMENT_NAME=fake AZURE_API_KEY=demo \
   node --import tsx apps/server/src/main.ts &
 python tools/e2e/explore.py          # BASE, ADMIN_KEY, SHOTS env vars override the defaults

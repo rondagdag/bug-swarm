@@ -3,7 +3,7 @@
 Needs the Coach (scripted mode is enough), the fake Decision, and a server pointed at both, e.g.
   (cd apps/coach && uv run python -m coach) &     # :5080, scripted model
   npx tsx tools/fake-decision/server.ts &
-  NODE_ENV=production PORT=2580 ADMIN_KEY=demo-key-123 JOIN_SECRET=demo-secret ROUND_SECONDS=20 BOT_TARGET=60 \
+  NODE_ENV=production PORT=2580 ADMIN_KEY=demo-presenter-key-0123 JOIN_SECRET=demo-join-secret-0123 ROUND_SECONDS=20 BOT_TARGET=60 \
     AZURE_ENDPOINT=http://localhost:7071 DEPLOYMENT_NAME=fake AZURE_API_KEY=x COACH_URL=http://localhost:5080 \
     node --import tsx apps/server/src/main.ts
 then: CHROME=/path/to/chrome python3 tools/e2e/coach.py
@@ -13,7 +13,7 @@ import asyncio, os
 from playwright.async_api import async_playwright
 
 BASE = os.environ.get("BASE", "http://localhost:2580")
-KEY = os.environ.get("ADMIN_KEY", "demo-key-123")
+KEY = os.environ.get("ADMIN_KEY", "demo-presenter-key-0123")
 SHOT = os.environ.get("SHOTS", "/tmp/")
 DOWN = os.environ.get("COACH_DOWN") == "1"
 fails = 0

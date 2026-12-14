@@ -1,14 +1,14 @@
 """Solo e2e (SOLO-1..8): one human in a browser against a full arena of bot teammates.
 
 Start the server with bots on (the default target is 20), e.g.
-  NODE_ENV=production PORT=2580 ADMIN_KEY=demo-key-123 JOIN_SECRET=demo-secret ROUND_SECONDS=45 node --import tsx apps/server/src/main.ts
+  NODE_ENV=production PORT=2580 ADMIN_KEY=demo-presenter-key-0123 JOIN_SECRET=demo-join-secret-0123 ROUND_SECONDS=45 node --import tsx apps/server/src/main.ts
 then: CHROME=/usr/bin/google-chrome python3 tools/e2e/solo.py
 """
 import asyncio, os
 from playwright.async_api import async_playwright
 
 BASE = os.environ.get("BASE", "http://localhost:2580")
-KEY = os.environ.get("ADMIN_KEY", "demo-key-123")
+KEY = os.environ.get("ADMIN_KEY", "demo-presenter-key-0123")
 SHOT = os.environ.get("SHOTS", "/tmp/")
 fails = 0
 def note(ok, msg):
