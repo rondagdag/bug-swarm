@@ -112,6 +112,36 @@ describe("DecisionClient", () => {
     await expect(c.call(view())).resolves.toMatchObject({ pick: "hunt" });
     expect(tokenProvider).toHaveBeenCalledTimes(1);
   });
+  it("warm() fetches a slow first token ahead of the round, so the first call doesn't time out (AI-10/11)", async () => {
+    // A cold managed-identity token can take seconds; with a 450 ms call budget that used to open the breaker.
+    const tokenProvider = vi.fn(() => new Promise<{ token: string; expiresOnTimestamp: number }>((r) =>
+      setTimeout(() => r({ token: "tok", expiresOnTimestamp: Date.now() + 3600_000 }), 60)));
+    const fetchImpl = vi.fn(async (_u: string, init?: RequestInit) =>
+      init?.method === "HEAD" ? new Response(null, { status: 404 }) : okJson({ answers: { next_move: { choice: "hunt" } } }));
+    const c = createDecisionClient({ endpoint: "https://x", deployment: "d", timeoutMs: 30, fetchImpl: fetchImpl as typeof fetch, tokenProvider });
+    await c.warm!();
+    expect(fetchImpl.mock.calls.some(([u, i]) => u === "https://x" && (i as RequestInit).method === "HEAD")).toBe(true);
+    await expect(c.call(view())).resolves.toMatchObject({ pick: "hunt" });
+    expect(tokenProvider).toHaveBeenCalledTimes(1);
+  });
+  it("warm() never throws, even when the token and the endpoint both fail", async () => {
+    const c = createDecisionClient({ endpoint: "https://x", deployment: "d", timeoutMs: 30,
+      fetchImpl: (async () => { throw new Error("offline"); }) as typeof fetch, tokenProvider: async () => { throw new Error("no identity"); } });
+    await expect(c.warm!()).resolves.toBeUndefined();
+  });
+  it("renews a token in the background before it expires, without blocking the call", async () => {
+    let n = 0;
+    const tokenProvider = vi.fn(async () => ({ token: `tok${++n}`, expiresOnTimestamp: Date.now() + (n === 1 ? 2 * 60_000 : 3600_000) }));
+    const fetchImpl = vi.fn(async () => okJson({ answers: { next_move: { choice: "hunt" } } }));
+    const c = createDecisionClient({ endpoint: "https://x", deployment: "d", timeoutMs: 450, fetchImpl: fetchImpl as typeof fetch, tokenProvider });
+    await c.call(view()); // tok1, 2 min left -> next call starts a background renewal
+    await c.call(view());
+    await new Promise((r) => setTimeout(r, 0));
+    await c.call(view());
+    const auth = (i: number) => ((fetchImpl.mock.calls[i] as unknown as [string, RequestInit])[1].headers as Record<string, string>).Authorization;
+    expect([auth(0), auth(1), auth(2)]).toEqual(["Bearer tok1", "Bearer tok1", "Bearer tok2"]);
+    expect(tokenProvider).toHaveBeenCalledTimes(2);
+  });
   it("cancels the body of an HTTP error so the socket is freed", async () => {
     const cancel = vi.fn();
     const res = new Response(new ReadableStream({ cancel }), { status: 503 });

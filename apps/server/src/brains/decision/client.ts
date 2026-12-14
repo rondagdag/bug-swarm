@@ -31,6 +31,12 @@ export interface DecisionClient {
   readonly optionSetId: string;
   /** `set` overrides the client's option set for this call (Coach-approved wording, CO-5). */
   call(view: GuardianView, set?: OptionSet): Promise<DecisionAnswer & { ms: number }>;
+  /**
+   * Gets the Entra ID token and opens the HTTPS connection ahead of a round, so the first calls don't
+   * spend their 0.9-tick budget (AI-10) on a cold managed-identity fetch or TLS handshake and trip the
+   * breaker (AI-11). Never throws. Optional: test doubles and wrappers may leave it out.
+   */
+  warm?(): Promise<void>;
 }
 
 const THREAT_QUESTION = {
@@ -60,12 +66,13 @@ function entraTokens(provider?: DecisionClientOpts["tokenProvider"]) {
     if (!t) throw new Error("no token");
     return t;
   });
+  const refresh = () => (pending ??= get().then((t) => (cache = t)).finally(() => { pending = null; }));
   return async () => {
-    if (!cache || cache.expiresOnTimestamp - Date.now() < 60_000) {
-      pending ??= get().finally(() => { pending = null; });
-      cache = await pending;
-    }
-    return cache.token;
+    const left = cache ? cache.expiresOnTimestamp - Date.now() : 0;
+    if (left < 60_000) return (await refresh()).token;
+    // Refresh in the background well before expiry, so a mid-round renewal never blocks a call.
+    if (left < 5 * 60_000) refresh().catch(() => {});
+    return cache!.token;
   };
 }
 
@@ -85,6 +92,17 @@ export function createDecisionClient(o: DecisionClientOpts): DecisionClient {
 
   return {
     optionSetId: set.id,
+    async warm() {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 10_000);
+      try {
+        await Promise.allSettled([
+          token ? Promise.race([token(), untilAborted(ctrl.signal)]) : Promise.resolve(),
+          // Any answer (even 404) means DNS, TCP and TLS are done and the socket is in the keep-alive pool.
+          doFetch(o.endpoint, { method: "HEAD", signal: ctrl.signal }).then((r) => r.body?.cancel().catch(() => {})),
+        ]);
+      } finally { clearTimeout(timer); }
+    },
     async call(view, callSet = set) {
       const t0 = performance.now();
       const ctrl = new AbortController();
