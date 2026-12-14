@@ -21,7 +21,11 @@
 # Coach (SPEC §6, optional): a second app, internal ingress only, 0..1 replicas, managed identity.
 #   COACH_DEPLOY=1 (default; 0 skips it)   COACH_APP=bug-swarm-coach
 #   COACH_DEPLOYMENT=<chat deployment, e.g. gpt-4.1-mini>  (empty = scripted model, no Azure cost)
-#   COACH_ROLE="Cognitive Services OpenAI User" (granted on DECISION_RESOURCE_ID)
+#   COACH_AZURE_ENDPOINT / COACH_RESOURCE_ID  (Coach model on another Foundry resource; default: the Decision ones)
+#   COACH_ROLE="Cognitive Services OpenAI User" (granted on COACH_RESOURCE_ID, else DECISION_RESOURCE_ID)
+#   COACH_REASONING_EFFORT=minimal|low|...  (reasoning models only, e.g. gpt-5-mini; leave empty for gpt-4.1-mini)
+#   COACH_TIMEOUT_MS=<ms>    (Coach's own review budget, default 7000; the game waits this + 1000 ms)
+#   COACH_MAX_OUTPUT_TOKENS=<n> (default 800; reasoning tokens count against it)
 #   COACH_DECIDE_SECONDS=0   (game setting, default 0 here = no time limit on A / X; the server's own default is 30)
 # A failed Coach step never fails the game deploy: the game shows its offline summary instead.
 set -euo pipefail
@@ -69,6 +73,8 @@ ENV_VARS=(ADMIN_KEY=secretref:admin-key JOIN_SECRET=secretref:join-secret
 # Coach approve window in seconds. Stage default 0: the proposal waits for A / X / the next round,
 # because talks put slides between a round and the approve. Set e.g. 30 for unattended play.
 ENV_VARS+=(COACH_DECIDE_SECONDS="${COACH_DECIDE_SECONDS:-0}")
+# The game waits a bit longer than the Coach's own budget, so a slow review still lands.
+[[ -n "${COACH_TIMEOUT_MS:-}" ]] && ENV_VARS+=(COACH_TIMEOUT_MS="$((COACH_TIMEOUT_MS + 1000))")
 echo "==> Applying settings (0-1 replicas, scale to zero when idle, 1 vCPU / 2 GiB)"
 az containerapp update -n "$APP" -g "$RG" -o none \
   --min-replicas 0 --max-replicas 1 --cpu 1.0 --memory 2.0Gi \
@@ -101,8 +107,12 @@ deploy_coach() {
   az containerapp secret set -n "$COACH_APP" -g "$RG" -o none --secrets coach-key="$key" || return 1
 
   local cvars=(COACH_KEY=secretref:coach-key COACH_PORT=8080)
-  if [[ -n "${COACH_DEPLOYMENT:-}" && -n "${AZURE_ENDPOINT:-}" ]]; then
-    cvars+=(COACH_MODE=azure COACH_DEPLOYMENT="$COACH_DEPLOYMENT" COACH_AZURE_ENDPOINT="$AZURE_ENDPOINT")
+  local cendpoint="${COACH_AZURE_ENDPOINT:-${AZURE_ENDPOINT:-}}" cresource="${COACH_RESOURCE_ID:-${DECISION_RESOURCE_ID:-}}"
+  if [[ -n "${COACH_DEPLOYMENT:-}" && -n "$cendpoint" ]]; then
+    cvars+=(COACH_MODE=azure COACH_DEPLOYMENT="$COACH_DEPLOYMENT" COACH_AZURE_ENDPOINT="$cendpoint")
+    [[ -n "${COACH_REASONING_EFFORT:-}" ]] && cvars+=(COACH_REASONING_EFFORT="$COACH_REASONING_EFFORT")
+    [[ -n "${COACH_TIMEOUT_MS:-}" ]] && cvars+=(COACH_TIMEOUT_MS="$COACH_TIMEOUT_MS")
+    [[ -n "${COACH_MAX_OUTPUT_TOKENS:-}" ]] && cvars+=(COACH_MAX_OUTPUT_TOKENS="$COACH_MAX_OUTPUT_TOKENS")
   else
     cvars+=(COACH_MODE=scripted)
     echo "   No COACH_DEPLOYMENT (or AZURE_ENDPOINT): the Coach runs its scripted model (no Azure calls)."
@@ -113,11 +123,11 @@ deploy_coach() {
     --scale-rule-name http-wake --scale-rule-type http --scale-rule-http-concurrency 20 \
     --set-env-vars "${cvars[@]}" || return 1
 
-  if [[ -n "${COACH_DEPLOYMENT:-}" && -n "${DECISION_RESOURCE_ID:-}" ]]; then
+  if [[ -n "${COACH_DEPLOYMENT:-}" && -n "$cresource" ]]; then
     echo "   Managed identity -> '$COACH_ROLE' on the model's resource"
     principal="$(az containerapp identity assign -n "$COACH_APP" -g "$RG" --system-assigned --query principalId -o tsv)" || return 1
     az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
-      --role "$COACH_ROLE" --scope "$DECISION_RESOURCE_ID" -o none 2>/dev/null \
+      --role "$COACH_ROLE" --scope "$cresource" -o none 2>/dev/null \
       || echo "   (role already assigned, or you lack rights to assign it: ask an Owner)"
   fi
 

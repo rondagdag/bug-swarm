@@ -59,6 +59,9 @@ class Settings:
     call_cap: int = 300
     #: Optional shared secret the game server sends as x-coach-key.
     key: str = ""
+    #: Reasoning models only (gpt-5 family, o-series): "minimal" | "low" | "medium" | "high". Empty = not sent,
+    #: which non-reasoning models (gpt-4.1-mini) need. Low effort keeps a review inside the game's wait.
+    reasoning_effort: str = ""
 
     @property
     def azure_ready(self) -> bool:
@@ -83,6 +86,7 @@ class Settings:
             mode=mode, endpoint=endpoint, deployment=deployment, api_key=env.get("COACH_API_KEY", ""),
             timeout_ms=num("COACH_TIMEOUT_MS", 7000), max_output_tokens=num("COACH_MAX_OUTPUT_TOKENS", 800),
             max_iterations=num("COACH_MAX_ITERATIONS", 4), call_cap=num("COACH_CALL_CAP", 300), key=env.get("COACH_KEY", ""),
+            reasoning_effort=(env.get("COACH_REASONING_EFFORT") or "").strip().lower(),
         )
 
 
@@ -161,9 +165,12 @@ class Coach:
             tools=tools.as_tools(),
             middleware=[trace_tools],
         )
+        options: dict[str, Any] = {"response_format": CoachReply, "max_tokens": self.settings.max_output_tokens}
+        if self.settings.mode == "azure" and self.settings.reasoning_effort:
+            options["reasoning_effort"] = self.settings.reasoning_effort  # passed through to Chat Completions as-is
         prompt = f"Round {req.result.round} just ended ({req.result.brain} brain, option set {req.option_set.id}). Review it."
         res = await asyncio.wait_for(
-            agent.run(prompt, options={"response_format": CoachReply, "max_tokens": self.settings.max_output_tokens}),
+            agent.run(prompt, options=options),
             timeout=self.settings.timeout_ms / 1000,
         )
         reply = res.value if isinstance(res.value, CoachReply) else None

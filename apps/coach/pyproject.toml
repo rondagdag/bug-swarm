@@ -7,6 +7,8 @@ dependencies = [
   "agent-framework-core==1.27.0",
   "agent-framework-openai==1.18.2",
   "azure-identity>=1.25",
+  # azure.identity.aio (DefaultAzureCredential for managed identity / az login) needs an async transport.
+  "aiohttp>=3.10",
   "fastapi>=0.115",
   "uvicorn>=0.30",
 ]
