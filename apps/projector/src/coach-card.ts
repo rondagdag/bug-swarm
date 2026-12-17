@@ -37,35 +37,48 @@ export function wordDiff(before: string, after: string): DiffPart[] {
 }
 
 const CSS = `
-#coach { flex: 0 1 calc(600px * var(--k, 1)); max-width: 92vw; background: rgba(9, 9, 11, 0.94); font-size: calc(22px * var(--k, 1)); line-height: 1.4; padding: calc(22px * var(--k, 1)) calc(26px * var(--k, 1)); border: 2px solid #3f3f46; }
+/* --c = HUD scale x fit. fit() lowers --fit only when the card can't fit the screen any other way. */
+#coach { --c: calc(var(--k, 1) * var(--fit, 1)); flex: 0 0 calc(820px * var(--k, 1)); max-width: 92vw; max-height: 100%; box-sizing: border-box;
+  display: flex; flex-direction: column; background: rgba(9, 9, 11, 0.97); font-size: calc(22px * var(--c)); line-height: 1.4;
+  padding: calc(20px * var(--c)) calc(26px * var(--c)); border: 2px solid #3f3f46; }
+#coach > * { flex: none; }
 #coach.live { border-color: var(--accent); }
-#coach .head { display: flex; gap: 10px; align-items: baseline; color: var(--quiet); font-size: calc(17px * var(--k, 1)); margin-bottom: 8px; }
-#coach .head b { color: var(--ink); font-size: calc(24px * var(--k, 1)); }
+#coach .head { display: flex; gap: 10px; align-items: baseline; color: #a1a1aa; font-size: calc(17px * var(--c)); margin-bottom: calc(6px * var(--c)); }
+#coach .head b { color: var(--ink); font-size: calc(24px * var(--c)); }
 #coach .head .src { margin-left: auto; }
-#coach .tip { font-size: calc(26px * var(--k, 1)); }
-#coach .tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 2px; }
-#coach .tool { font: calc(15px * var(--k, 1)) ui-monospace, Menlo, Consolas, monospace; background: #18181b; border: 1px solid #3f3f46; border-radius: 6px; padding: 2px 8px; color: #d4d4d8; }
-#coach .tool i { font-style: normal; color: var(--quiet); }
-#coach .diff { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: #111114; font-size: calc(19px * var(--k, 1)); }
-#coach .diff .cap { display: block; color: var(--quiet); font-size: calc(15px * var(--k, 1)); text-transform: uppercase; letter-spacing: 1px; margin: 4px 0 2px; }
-#coach .del { color: #fca5a5; text-decoration: line-through; }
-#coach .add { color: #111; background: #86efac; border-radius: 4px; padding: 0 3px; }
-#coach .why { color: var(--quiet); font-size: calc(17px * var(--k, 1)); margin-top: 8px; }
+#coach .tip { font-size: calc(25px * var(--c)); color: #fafafa; }
+#coach .tools { display: flex; flex-wrap: wrap; gap: calc(6px * var(--c)); margin: calc(10px * var(--c)) 0 0; }
+#coach .tool { font: calc(15px * var(--c)) ui-monospace, Menlo, Consolas, monospace; background: #18181b; border: 1px solid #3f3f46; border-radius: 6px; padding: 1px 8px; color: #d4d4d8; }
+#coach .tool i { font-style: normal; color: #a1a1aa; }
+/* The proposal: new wording first, big and clean; the old wording below, dim, with the dropped words struck. */
+#coach .diff { flex: 0 1 auto; min-height: 0; overflow: hidden; margin-top: calc(12px * var(--c)); padding: calc(12px * var(--c)) calc(16px * var(--c));
+  border-radius: 10px; background: #18181b; border-left: calc(5px * var(--c)) solid #86efac; }
+#coach .diff .cap { display: block; color: #a1a1aa; font-size: calc(15px * var(--c)); font-weight: 700; text-transform: uppercase; letter-spacing: 1px; margin-bottom: calc(2px * var(--c)); }
+#coach .diff .now { font-size: calc(23px * var(--c)); color: #fafafa; }
+#coach .diff .add { color: #86efac; font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+#coach .diff .was { margin-top: calc(8px * var(--c)); font-size: calc(17px * var(--c)); color: #a1a1aa; }
+#coach .diff .was .cap { display: inline; font-size: inherit; margin-right: 6px; }
+#coach .diff .del { color: #fca5a5; text-decoration: line-through; }
+#coach .why { color: #d4d4d8; font-size: calc(17px * var(--c)); margin-top: calc(8px * var(--c)); }
+#coach .why::before { content: "Why: "; color: #a1a1aa; font-weight: 700; }
+#coach.fit1 .why, #coach.fit2 .tool i, #coach.fit3 .was { display: none; }
 #coach.asking { border-color: var(--warn); animation: coachpulse 1.4s ease-in-out infinite; }
 @keyframes coachpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(230, 159, 0, 0.0); } 50% { box-shadow: 0 0 calc(28px * var(--k, 1)) calc(4px * var(--k, 1)) rgba(230, 159, 0, 0.55); } }
-#coach .ask { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: var(--warn); color: #111; font-weight: 700; font-size: calc(22px * var(--k, 1)); }
-#coach .ask .row { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-top: 6px; font-size: calc(21px * var(--k, 1)); }
-#coach .ask kbd { display: inline-block; min-width: 1.3em; text-align: center; background: #111; color: #fff; border-radius: 6px; padding: 0 8px; margin-right: 6px; }
-#coach .ask .left { font-weight: 400; font-size: calc(17px * var(--k, 1)); margin-top: 6px; }
+#coach .ask { margin-top: calc(12px * var(--c)); padding: calc(12px * var(--c)) calc(16px * var(--c)); border-radius: 10px; background: var(--warn); color: #111; font-weight: 700; font-size: calc(22px * var(--c)); }
+#coach .ask .row { display: flex; gap: calc(10px * var(--c)) calc(24px * var(--c)); flex-wrap: wrap; align-items: center; margin-top: calc(8px * var(--c)); font-size: calc(21px * var(--c)); }
+#coach .ask kbd { display: inline-block; min-width: 1.4em; text-align: center; background: #111; color: #fff; border-radius: 6px; padding: 2px 10px; margin-right: 8px; font-size: 1.1em; }
+#coach .ask .left { font-weight: 500; font-size: calc(17px * var(--c)); margin-top: calc(6px * var(--c)); }
 #coach .ask .bar { height: 5px; background: rgba(0,0,0,0.25); border-radius: 3px; margin-top: 8px; overflow: hidden; }
 #coach .ask .bar i { display: block; height: 100%; background: #111; transition: width 0.25s linear; }
-#coach .verdict { margin-top: 14px; padding: 10px 14px; border-radius: 10px; font-weight: 700; font-size: calc(22px * var(--k, 1)); }
+#coach .verdict { margin-top: calc(12px * var(--c)); padding: calc(10px * var(--c)) calc(14px * var(--c)); border-radius: 10px; font-weight: 700; font-size: calc(22px * var(--c)); }
 #coach .verdict.ok { color: #111; background: #86efac; } #coach .verdict.no { color: var(--ink); background: #27272a; }
-#coach .verdict small { display: block; font-weight: 400; font-size: calc(17px * var(--k, 1)); margin-top: 2px; }
-#coach .next { margin-top: 12px; color: var(--quiet); font-size: calc(17px * var(--k, 1)); }
+#coach .verdict small { display: block; font-weight: 400; font-size: calc(17px * var(--c)); margin-top: 2px; }
+#coach .next { margin-top: calc(12px * var(--c)); color: #a1a1aa; font-size: calc(17px * var(--c)); }
 #coach .next kbd { border: 1px solid #52525b; border-radius: 5px; padding: 0 6px; margin: 0 2px; color: var(--ink); }
 #coach .dots::after { content: ""; animation: coachdots 1.2s steps(4) infinite; }
 @keyframes coachdots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+/* Next to the Coach, the results card gives up some width so the two never crowd each other. */
+#result:has(#coach[style*="block"]) #resultBody { max-width: 720px; } /* design px: #resultBody scales with zoom */
 `;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
@@ -122,12 +135,15 @@ export function mountCoachCard(room: Room, host: HTMLElement, presenter: boolean
     const p = m.proposal;
     if (p) {
       const diff = el("div", "diff");
-      diff.append(el("span", "cap", p.kind === "criteria" ? `Proposal: reword "${p.action}"` : "Proposal: reword the instructions"));
-      const line = el("div");
-      for (const part of wordDiff(p.before, p.after)) {
-        line.append(part.kind === "same" ? document.createTextNode(part.text) : el("span", part.kind, part.text), document.createTextNode(" "));
+      diff.append(el("span", "cap", p.kind === "criteria" ? `New rule for "${p.action}"` : "New instructions"));
+      const parts = wordDiff(p.before, p.after);
+      const now = el("div", "now"), was = el("div", "was");
+      was.append(el("span", "cap", "Was:"));
+      for (const part of parts) {
+        if (part.kind !== "del") now.append(part.kind === "add" ? el("span", "add", part.text) : document.createTextNode(part.text), document.createTextNode(" "));
+        if (part.kind !== "add") was.append(part.kind === "del" ? el("span", "del", part.text) : document.createTextNode(part.text), document.createTextNode(" "));
       }
-      diff.append(line);
+      diff.append(now, was);
       if (p.why) diff.append(el("div", "why", p.why));
       card.append(diff);
 
@@ -174,7 +190,28 @@ export function mountCoachCard(room: Room, host: HTMLElement, presenter: boolean
       card.append(next);
     }
     card.style.display = "block";
+    fit();
   };
+
+  /**
+   * Keep the whole card on screen, A/X prompt included (Ron's Dec 16 screenshot: a long live proposal pushed it off the bottom).
+   * Drop the least needed lines first, then shrink the text a little; the diff box clips last, never the prompt.
+   */
+  const over = () => {
+    const d = card.querySelector<HTMLElement>(".diff");
+    return card.scrollHeight > card.clientHeight + 1 || (!!d && d.scrollHeight > d.clientHeight + 1);
+  };
+  const fit = () => {
+    if (card.style.display === "none") return;
+    card.classList.remove("fit1", "fit2", "fit3");
+    card.style.removeProperty("--fit");
+    for (const step of ["fit1", "fit2", "fit3"]) {
+      if (!over()) return;
+      card.classList.add(step);
+    }
+    for (let f = 0.95; f >= 0.7 && over(); f -= 0.05) card.style.setProperty("--fit", f.toFixed(2));
+  };
+  addEventListener("resize", () => requestAnimationFrame(fit));
 
   room.onMessage("coach", (m: CoachMsg) => render(m));
   room.onMessage("coachDecision", (d: CoachDecisionMsg) => {
