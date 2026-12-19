@@ -14,7 +14,7 @@
   "dependencies": {
     "@azure/identity": "^4.14.1",
     "@bugswarm/shared": "0.1.0",
-    "@colyseus/schema": "^5.0.52",
+    "@colyseus/schema": "^5.0.53",
     "colyseus": "^0.18.12",
     "express": "^5.1.0",
     "tsx": "^4.19.0"
