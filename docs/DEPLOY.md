@@ -10,7 +10,7 @@ npm run dev                   # server :2567, projector :5173, phone :5174
 
 - Projector: `http://localhost:5173/#k=<ADMIN_KEY>` — the key is moved out of the address bar after load.
 - Phones: scan the QR code on the projector. For real phones on your Wi-Fi, set `PHONE_URL=http://<your-laptop-LAN-IP>:5174` in `.env` first, and restart.
-- Spectator (read-only big screen): `http://localhost:5173/?room=<roomId>`.
+- Spectator (read-only big screen): the presenter tab prints a `Spectator link:` (`?room=<roomId>&s=<token>`) in its browser console. The room ID alone no longer works, because every phone's QR link contains it.
 
 Presenter keys: see the table in the [README](../README.md#presenter-keys). Stage flow and fallbacks: [DEMO_RUNSHEET.md](DEMO_RUNSHEET.md).
 

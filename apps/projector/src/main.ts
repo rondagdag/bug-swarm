@@ -25,6 +25,7 @@ if (hash.get("k")) {
 }
 const presenterKey = sessionStorage.getItem(KEY_STORE);
 const spectateRoom = new URLSearchParams(location.search).get("room");
+const spectateToken = new URLSearchParams(location.search).get("s") ?? "";
 
 const serverUrl: string =
   import.meta.env.VITE_SERVER_URL ||
@@ -49,7 +50,7 @@ const isCode = (e: any, ...codes: number[]) => codes.includes(e?.code) || codes.
 async function connect(): Promise<{ room: Room; role: "presenter" | "spectator" }> {
   const client = new Client(serverUrl);
   // An explicit spectator link wins over a presenter key cached in this tab.
-  if (spectateRoom) return { room: await client.joinById(spectateRoom, { role: "spectator" }), role: "spectator" };
+  if (spectateRoom) return { room: await client.joinById(spectateRoom, { role: "spectator", token: spectateToken }), role: "spectator" };
   if (presenterKey) {
     const previous = sessionStorage.getItem(ROOM_STORE);
     if (previous) {
@@ -80,7 +81,7 @@ async function main() {
     ({ room, role } = await connect());
   } catch (e: any) {
     if (e?.message === "no-role")
-      notice("Open this page with the presenter key:<br><code>/screen/#k=YOUR_KEY</code><br><br>or as a spectator:<br><code>/screen/?room=ROOM_ID</code>");
+      notice("Open this page with the presenter key:<br><code>/screen/#k=YOUR_KEY</code><br><br>or with a spectator link from the presenter's browser console");
     else {
       notice("Could not connect to the game server. Reload to try again.", String(e?.message ?? e));
       if (isCode(e, 403)) sessionStorage.removeItem(KEY_STORE); // only forget a key the server rejected
@@ -92,7 +93,9 @@ async function main() {
 
   // ---------- join panel ----------
   let showJoin = true;
-  const renderJoin = async (info: { roomCode: string; joinPath: string; hasPhoneUrl: boolean }) => {
+  let spectateLogged = false;
+  const renderJoin = async (info: { roomCode: string; joinPath: string; hasPhoneUrl: boolean; spectateQuery?: string }) => {
+    if (info.spectateQuery && !spectateLogged) { spectateLogged = true; console.info("Spectator link:", location.origin + location.pathname + info.spectateQuery); }
     const joinUrl = info.hasPhoneUrl ? info.joinPath : new URL(info.joinPath, location.origin).toString();
     $("qr").dataset.url = joinUrl; // handy for tests and for copying the link
     ($("qr") as HTMLImageElement).src = await QRCode.toDataURL(joinUrl, { margin: 1, width: 520, errorCorrectionLevel: "M" });
