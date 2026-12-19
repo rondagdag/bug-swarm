@@ -61,7 +61,7 @@ Numbers: Dec 13 bench, 1,000 rounds per cell, bots only (`phase5/summary-preview
 | `P` | Hide / show presenter panel | ✅ |
 | `M` | Mute / unmute | ✅ |
 | `A` / `X` | Approve / reject Coach proposal while the card pulses orange (no time limit with `COACH_DECIDE_SECONDS=0`; default 30 s). Approved = option set `v2-coached` from the next `3` | ✅ |
-| `H` | Holiday skin "Gremlins of Christmas" (also `?theme=holiday`) | ✅ |
+| `H` | Holiday skin "Glitches of Christmas" (also `?theme=holiday`) | ✅ |
 | Mouse drag in lobby | Camera slowly orbits; drag to spin. Snaps back when a round starts | ✅ |
 | `C` | Reset camera to the game view | ✅ |
 

@@ -1,5 +1,5 @@
 /**
- * Switchable skins. "holiday" = Gremlins of Christmas: our own grumpy green gremlins in Santa hats
+ * Switchable skins. "holiday" = Glitches of Christmas: our own grumpy green glitch critters in Santa hats
  * steal wrapped presents from present-stack towers guarded by a Santa-bot, in the snow.
  * Turn it on with ?theme=holiday or the H key (any viewer, not only the presenter). Draw only.
  */

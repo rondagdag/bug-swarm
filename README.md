@@ -69,7 +69,7 @@ Everything is a chunky toy model built in code from Babylon.js shapes (no asset 
 
 **Camera:** in the lobby it slowly orbits, and you can drag it with the mouse. It snaps back to the game view when a round starts. `C` sends it home and stops the orbit.
 
-**Holiday skin 🎄:** press `H` (or open `/screen/?theme=holiday`). Gremlins of Christmas: grumpy green gremlins in Santa hats steal wrapped presents from present-stack towers, guarded by a Santa-bot, in the snow, with sleigh bells. It's draw only: the sim, the bench and the rules are the same.
+**Holiday skin 🎄:** press `H` (or open `/screen/?theme=holiday`). Glitches of Christmas: grumpy green glitch critters in Santa hats steal wrapped presents from present-stack towers, guarded by a Santa-bot, in the snow, with sleigh bells. It's draw only: the sim, the bench and the rules are the same.
 
 ## Presenter keys
 
