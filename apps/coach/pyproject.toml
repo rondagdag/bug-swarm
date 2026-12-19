@@ -3,6 +3,7 @@ name = "bugswarm-coach"
 version = "0.1.0"
 description = "Bug Swarm Guardian Coach: a Microsoft Agent Framework agent that reviews each round (SPEC §6)."
 requires-python = ">=3.11"
+license = "Apache-2.0"
 dependencies = [
   "agent-framework-core==1.27.0",
   "agent-framework-openai==1.18.2",
