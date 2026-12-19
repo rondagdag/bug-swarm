@@ -41,12 +41,19 @@ export const config = {
   logDir: process.env.LOG_DIR ?? "logs",
 };
 
+/** Presenter key and join secret are guessed offline or online if short; deploy.sh makes 32 and 64 hex characters. */
+export const MIN_SECRET_LENGTH = 16;
+
 /** Warns in dev; refuses to start in production without real secrets. */
 export function checkConfig(log: (m: string) => void = console.warn, production = process.env.NODE_ENV === "production") {
   const problems: string[] = [];
   if (!config.presenterKey || config.presenterKey === "change-me")
     problems.push("ADMIN_KEY is not set (or still 'change-me'). Set a real presenter key before any public room.");
+  else if (config.presenterKey.length < MIN_SECRET_LENGTH)
+    problems.push(`ADMIN_KEY is shorter than ${MIN_SECRET_LENGTH} characters. Use a random one (infra/deploy.sh --rotate makes 32 hex characters).`);
   if (!config.joinSecret) problems.push("JOIN_SECRET is not set. Join links will be rejected until it is.");
+  else if (config.joinSecret.length < MIN_SECRET_LENGTH)
+    problems.push(`JOIN_SECRET is shorter than ${MIN_SECRET_LENGTH} characters, so join tokens could be forged offline. Use a long random one.`);
   if (production && problems.length) throw new Error(problems.join(" "));
   if (!config.azureEndpoint || !config.deployment)
     log("Decision is not configured (AZURE_ENDPOINT / DEPLOYMENT_NAME). Key 3 will play Rules and show FALLBACK.");

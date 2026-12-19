@@ -14,7 +14,7 @@ import asyncio, math, os, random, re, time
 from playwright.async_api import async_playwright
 
 BASE = os.environ.get("BASE", "http://localhost:2580")
-KEY = os.environ.get("ADMIN_KEY", "demo-key-123")
+KEY = os.environ.get("ADMIN_KEY", "demo-presenter-key-0123")
 SHOT = os.environ.get("SHOTS", "/tmp/crowd/")
 N = int(os.environ.get("PHONES", "20"))
 os.makedirs(SHOT, exist_ok=True)
