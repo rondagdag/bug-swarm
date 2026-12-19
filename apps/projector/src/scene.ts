@@ -237,7 +237,7 @@ export function createScene(canvas: HTMLCanvasElement, audio?: Audio) {
     }
   }
 
-  // ---------- skins (theme.ts): classic data center, or Gremlins of Christmas ----------
+  // ---------- skins (theme.ts): classic data center, or Glitches of Christmas ----------
   const exitClassic = { idle: exitIdle.clone(), hot: exitHot.clone() };
   let holiday = false;
   onTheme((t) => {
