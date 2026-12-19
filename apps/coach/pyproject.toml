@@ -5,7 +5,7 @@ description = "Bug Swarm Guardian Coach: a Microsoft Agent Framework agent that 
 requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = [
-  "agent-framework-core==1.27.0",
+  "agent-framework-core==1.28.0",
   "agent-framework-openai==1.18.2",
   "azure-identity>=1.25",
   # azure.identity.aio (DefaultAzureCredential for managed identity / az login) needs an async transport.
