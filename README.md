@@ -125,4 +125,4 @@ node .github/project/create-issues.mjs <owner>/bug-swarm         # create
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Security reports: [SECURITY.md](SECURITY.md).
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Security reports: [SECURITY.md](SECURITY.md).

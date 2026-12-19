@@ -1,6 +1,7 @@
 {
   "name": "bug-swarm",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Bug Swarm vs. the Guardian: a room full of phones vs. an AI boss driven by Microsoft Decision.",
   "type": "module",
   "workspaces": [
