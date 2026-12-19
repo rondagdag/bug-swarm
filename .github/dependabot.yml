@@ -1,0 +1,14 @@
+# Weekly update PRs for CI actions (pinned by SHA), npm and the Coach's Python deps.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: uv
+    directory: /apps/coach
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3

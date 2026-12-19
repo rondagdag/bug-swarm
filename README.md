@@ -122,3 +122,7 @@ node .github/project/create-issues.mjs <owner>/bug-swarm         # create
 - The simulation core stays pure: no network, no clock calls. The server, the benchmark and the tests all run the same code.
 - No secrets in client code or git history. CI runs a secret scan.
 - A behaviour change updates `docs/SPEC.md` in the same PR.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Security reports: [SECURITY.md](SECURITY.md).
