@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { GuardianView } from "@bugswarm/shared";
+import { followText } from "./follow-text.ts";
 import { runRound } from "./run.ts";
 
 describe("bench (BENCH-1, BENCH-2)", () => {
@@ -61,5 +63,18 @@ describe("lockstep Decision (BENCH-4)", async () => {
     expect(c.failures).toBeGreaterThan(0);
     expect(c.p50Ms).toBeNull();        // latency of invalid rounds isn't reported
     expect(c.ms).toBeGreaterThan(0);   // but the time they took still counts per round
+  });
+});
+
+describe("follow-text (v1 wording without a model)", () => {
+  const view = (n: number, attackers: number) => ({
+    n_bugs: n, available_actions: ["hunt", "guard"], firewall_target: "rack_1",
+    guardian: { bugs_within_shockwave: 0 },
+    racks: [{ id: "rack_1", attackers, firewalled: false, distance_from_guardian: 3 }],
+  }) as unknown as GuardianView;
+  it("guards only when a rack reaches the limit", () => {
+    expect(followText(view(20, 9), 10)).toBe("hunt");
+    expect(followText(view(20, 10), 10)).toBe("guard");
+    expect(followText(view(300, 59), 60)).toBe("hunt");
   });
 });
