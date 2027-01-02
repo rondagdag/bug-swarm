@@ -9,6 +9,7 @@
     "confirm": "tsx confirm.ts",
     "cost": "tsx cost.ts",
     "grid": "tsx grid.ts",
+    "coach-test": "tsx --env-file-if-exists=../../.env coach-loop.ts",
     "test": "vitest run",
     "typecheck": "tsc -p ."
   },

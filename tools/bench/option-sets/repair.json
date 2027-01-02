@@ -1,0 +1,13 @@
+{
+  "id": "repair",
+  "note": "Ron's own repair, from the Part 2 article: do the math in code (facts) and give every size word a meaning. Read the wording before a paid run.",
+  "facts": "crowd-limits",
+  "instructions": "You are the Guardian defending three server racks from a swarm of bugs. Pick the best action right now.",
+  "criteria": {
+    "hunt": "Only when no rack has under_heavy_attack true and bugs or carriers are gathered in the open field or exit lane: go there and zap them. Never while a rack has under_heavy_attack true",
+    "guard": "Best when any rack has under_heavy_attack true and shockwave or firewall is cooling down or out of range: walk to that rack and zap the attackers",
+    "shockwave": "Best when many_bugs_in_shockwave_range is true: zap them all at once",
+    "firewall": "Best when a rack far from the Guardian has under_attack true: lock it for 4 seconds so no tokens can be taken",
+    "reboot": "Best when no rack has under_attack true, no bugs are near the Guardian, and a rack is low on tokens: stand still and restore stolen tokens to the emptiest rack. Prefer this over hunt in quiet moments when tokens are low"
+  }
+}

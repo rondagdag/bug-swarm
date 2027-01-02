@@ -7,12 +7,13 @@
  *   npm run bench -- --brain random,rules --n 20,100,300 --seeds 50
  *
  *   npm run bench -- --brain decision,rules --n 20 --seeds 5 --fake   # lockstep plumbing check
+ *   npm run bench -- --brain decision --n 20 --seeds 5 --fake --option-set option-sets/repair.json   # other wording
  *
  * Brains: guard (fixed baseline), random, rules, and decision in lockstep (BENCH-4: the sim waits for each
  * answer, so we measure choice quality, not latency). Decision needs AZURE_ENDPOINT + DEPLOYMENT_NAME and is
  * capped by BENCH_CALL_CAP; `--fake` points it at a local fake instead (plumbing check, not a result).
  */
-import { SIM_STEP_MS, type Action } from "@bugswarm/shared";
+import { SIM_STEP_MS, type Action, type GuardianView } from "@bugswarm/shared";
 import { guardBrain, randomBrain, rulesBrain, type Brain, type BrainResult } from "../../apps/server/src/brains/brain.ts";
 import { buildGuardianView } from "../../apps/server/src/brains/view.ts";
 import type { LockstepDecisionBrain, RealtimeDecisionBrain } from "../../apps/server/src/brains/decision/brain.ts";
@@ -76,11 +77,18 @@ export function runRound(o: RunOpts): RoundSummary {
   return r.value;
 }
 
+/** Sees every tick of a lockstep round: sim time, what the brain saw and what it answered. Throw to abandon the round. */
+export type TickWatcher = (now: number, view: GuardianView, answer: BrainResult) => void;
+
 /** One full round in lockstep: the sim waits for every answer (BENCH-4). */
-export async function runRoundLockstep(o: Omit<RunOpts, "brain">, brain: LockstepDecisionBrain): Promise<RoundSummary> {
+export async function runRoundLockstep(o: Omit<RunOpts, "brain">, brain: LockstepDecisionBrain, watch?: TickWatcher): Promise<RoundSummary> {
   const g = roundSteps(o);
   let r = g.next();
-  while (!r.done) r = g.next((await brain.decide(buildGuardianView(r.value))).pick);
+  while (!r.done) {
+    const view = buildGuardianView(r.value), answer = await brain.decide(view);
+    watch?.(r.value.now, view, answer);
+    r = g.next(answer.pick);
+  }
   return r.value;
 }
 
@@ -174,7 +182,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // Lockstep has no tick deadline, but a hung call still needs an end: 10 s.
     const client = createDecisionClient({ endpoint, deployment, apiKey, timeoutMs: 10_000, tokenProvider: useFake ? async () => ({ token: "fake", expiresOnTimestamp: Date.now() + 3600_000 }) : undefined });
     const budget = new CallBudget(Number(process.env.BENCH_CALL_CAP ?? 75_000)), streak = { n: 0 };
-    decision = () => lockstepDecisionBrain(client, budget, streak);
+    const setFile = arg("option-set", "");
+    const { loadOptionSet, withWording } = await import("./option-sets.ts");
+    const played = setFile ? withWording(client, loadOptionSet(setFile)) : client;
+    if (setFile) console.log(`decision: wording from ${setFile} (${played.optionSetId})\n`);
+    decision = () => lockstepDecisionBrain(played, budget, streak);
   }
   console.log(`bench · mix=${mix} · ${seconds}s rounds · ${seeds} paired seeds per cell\n`);
   console.log("brain    N | Guardian wins (95% CI)     | mean kept | zaps/round | ms/round");

@@ -13,3 +13,8 @@ __pycache__/
 # Benchmark results are committed (BENCH-8); partial files are not
 !docs/results/bench-*.csv
 *.csv.partial
+# Coach test results too; its live bookkeeping is not
+!docs/results/coach-test/**/rounds.csv
+docs/results/coach-test/.lock
+docs/results/coach-test/coach.log
+docs/results/coach-test/spend.json.tmp

@@ -12,7 +12,10 @@ import { createServer, type Server } from "node:http";
 import { ACTIONS, type Action, type GuardianView } from "@bugswarm/shared";
 import { rulesPick } from "../../apps/server/src/brains/brain.ts";
 
-export interface FakeOpts { latencyMs: number; failRate: number; mode: "probs" | "pickOnly"; apiKey?: string; invalidPick?: boolean }
+export interface FakeOpts { latencyMs: number; failRate: number; mode: "probs" | "pickOnly"; apiKey?: string; invalidPick?: boolean;
+  /** Chooses the move instead of Rules, from the view and the offered wording (the Coach test's stand-in reads the text). */
+  choose?: (view: GuardianView, criteria: Record<string, string>) => Action;
+}
 
 export function startFakeDecision(port: number, init: Partial<FakeOpts> = {}): Promise<{ server: Server; opts: FakeOpts; calls: () => number }> {
   const opts: FakeOpts = { latencyMs: 150, failRate: 0, mode: "probs", ...init };
@@ -33,16 +36,17 @@ export function startFakeDecision(port: number, init: Partial<FakeOpts> = {}): P
         if (Math.random() < opts.failRate) return send(503, { error: "fake failure" });
         let parsed: { state: GuardianView; questions: { next_move: { criteria: Record<string, string> } } };
         try { parsed = JSON.parse(body); } catch { return send(400, { error: "bad json" }); }
-        const offered = Object.keys(parsed.questions?.next_move?.criteria ?? {}) as Action[];
+        const criteria = parsed.questions?.next_move?.criteria ?? {}, offered = Object.keys(criteria) as Action[];
         if (!offered.length) return send(400, { error: "no criteria" });
         const view = { ...parsed.state, available_actions: offered };
-        const pick = opts.invalidPick ? (ACTIONS.find((a) => !offered.includes(a)) ?? "reboot") : rulesPick(view).pick;
+        const pick = opts.invalidPick ? (ACTIONS.find((a) => !offered.includes(a)) ?? "reboot") : opts.choose ? opts.choose(view, criteria) : rulesPick(view).pick;
         const next_move: Record<string, unknown> = { choice: pick };
         if (opts.mode === "probs") {
           const rest = (1 - 0.55) / Math.max(1, offered.length - 1);
           next_move.probabilities = Object.fromEntries(offered.map((a) => [a, a === pick ? 0.55 : rest]));
         }
-        send(200, { answers: { next_move } });
+        // Roughly four characters a token, so callers can test their token counting.
+        send(200, { answers: { next_move }, usage: { input_tokens: Math.round(body.length / 4), output_tokens: 1 } });
       }, opts.latencyMs);
     });
   });
