@@ -140,7 +140,7 @@ export async function runCoachTest(d: EngineDeps): Promise<EngineResult> {
     const waits = d.coachRetryMs ?? [5000, 20_000];
     for (let i = 0; ; i++) {
       checkStop();
-      if (!meter.useReview()) { stop.reason ??= meter.exhausted ? meter.why : "reached the cap on Coach reviews"; checkStop(); }
+      if (!meter.useReview()) { stop.reason ??= meter.exhausted ? meter.why : `reached the cap of ${meter.reviewCap} Coach reviews (retries count). If the Coach works now, raise it with --review-cap`; checkStop(); }
       try {
         const m = await d.askCoach({ result, history, log: tickLog, optionSet: { id: before.id, instructions: before.instructions, criteria: before.criteria } });
         const after = m.proposal ? applyProposal(before, m.proposal, approvedSoFar + 2) : before;

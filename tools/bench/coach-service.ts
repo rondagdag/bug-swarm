@@ -17,7 +17,7 @@ export interface CoachHandle { url: string; key?: string; model: string; close: 
 export const COACH_TIMEOUT_MS = 60_000;
 
 /** The same service the game uses (apps/coach), on its own port, with its own settings on top of the repo's .env. */
-export async function startCoachService(o: { root: string; mode: "azure" | "scripted"; logFile: string; port?: number; waitMs?: number }): Promise<CoachHandle> {
+export async function startCoachService(o: { root: string; mode: "azure" | "scripted"; logFile: string; port?: number; waitMs?: number; reviewCap?: number }): Promise<CoachHandle> {
   const port = o.port ?? 5081, url = `http://127.0.0.1:${port}`, key = randomBytes(16).toString("hex");
   const deployment = process.env.COACH_DEPLOYMENT ?? "";
   if (o.mode === "azure" && !deployment) throw new Error("the Coach needs COACH_DEPLOYMENT, the name of your gpt-5-mini deployment. Put it in .env or in front of the command");
@@ -27,7 +27,7 @@ export async function startCoachService(o: { root: string; mode: "azure" | "scri
     cwd: join(o.root, "apps/coach"), detached: true, stdio: ["ignore", log, log],
     env: {
       ...process.env, COACH_MODE: o.mode, COACH_PORT: String(port), COACH_HOST: "127.0.0.1", COACH_KEY: key,
-      COACH_TIMEOUT_MS: String(COACH_TIMEOUT_MS), COACH_CALL_CAP: String(REVIEW_CAP),
+      COACH_TIMEOUT_MS: String(COACH_TIMEOUT_MS), COACH_CALL_CAP: String(o.reviewCap ?? REVIEW_CAP),
       COACH_MAX_OUTPUT_TOKENS: String(COACH_MAX_OUTPUT_TOKENS), COACH_MAX_ITERATIONS: "4",
       // Reasoning models only: gpt-4.1-mini rejects this setting.
       COACH_REASONING_EFFORT: process.env.COACH_REASONING_EFFORT ?? (/gpt-5|^o\d/i.test(deployment) ? "low" : ""),

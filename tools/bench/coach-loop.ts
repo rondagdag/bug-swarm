@@ -10,7 +10,7 @@
  *   npm run coach-test -- report    # rebuild summary.md, rounds.csv and the charts from what's on disk
  *
  * Options: --workers 4 · --out <folder> · --repair <option set file> · --tpm <tokens per minute> (plan only)
- *          --cap <calls> and --usd-cap <dollars> raise or lower the limits on purpose
+ *          --cap <calls>, --usd-cap <dollars> and --review-cap <Coach reviews> change the limits on purpose
  *          --size, --exam-seeds, --seconds, --python-coach, --no-charts (fake runs and tests)
  */
 import { createHash } from "node:crypto";
@@ -24,7 +24,7 @@ import { startFakeDecision } from "../fake-decision/server.ts";
 import type { AddressInfo } from "node:net";
 import { drawCharts } from "./coach-charts.ts";
 import { roundsLeft, runCoachTest, V1 } from "./coach-engine.ts";
-import { planFor, PRICE, SIZES, usdFor, WORKER_TPM, workersFor, type SizeName, type TestConfig } from "./coach-plan.ts";
+import { planFor, PRICE, REVIEW_CAP, SIZES, usdFor, WORKER_TPM, workersFor, type SizeName, type TestConfig } from "./coach-plan.ts";
 import { analyse, writeReport } from "./coach-report.ts";
 import { chooseByText, COACH_TIMEOUT_MS, startCoachService, startFakeCoach, type CoachHandle } from "./coach-service.ts";
 import { takeLock, TestStore, type SavedConfig } from "./coach-store.ts";
@@ -86,6 +86,7 @@ function buildConfig(size: SizeName, fake: boolean): TestConfig {
 }
 
 async function run(size: SizeName, fake: boolean) {
+  if (!(size in SIZES)) throw new Error(`--size must be one of ${Object.keys(SIZES).join(", ")}`);
   const base = resolve(cwd, arg("out") ?? join(root, fake ? "logs/coach-test-fake" : "docs/results/coach-test"));
   mkdirSync(base, { recursive: true });
   const unlock = takeLock(join(base, ".lock"));
@@ -109,21 +110,27 @@ async function run(size: SizeName, fake: boolean) {
     // Look before you pay: the big run needs a finished pilot in the same folder.
     if (!fake && size !== "pilot" && !has("skip-pilot")) {
       const pilot = existsSync(join(base, "pilot/config.json")) ? new TestStore(join(base, "pilot")) : null;
-      if (!pilot?.config || roundsLeft({ config: pilot.config.config, repair: pilot.config.repair, store: pilot }).rounds)
+      if (!pilot?.config || pilot.config.fake || roundsLeft({ config: pilot.config.config, repair: pilot.config.repair, store: pilot }).rounds)
         throw new Error("run the pilot first (npm run coach-test -- pilot) and look at its summary, or pass --skip-pilot");
     }
     store.lockConfig(saved);
 
     // BENCH_CALL_CAP can only lower the size's own cap. Raising a limit takes --cap or --usd-cap, on purpose.
     const sizeCap = SIZES[size].callCap, envCap = Number(process.env.BENCH_CALL_CAP || sizeCap);
-    meter = new SpendMeter(num("cap", Math.min(envCap, sizeCap)), num("usd-cap", SIZES[size].usdCap, false), join(base, "spend.json"));
+    meter = new SpendMeter(num("cap", Math.min(envCap, sizeCap)), num("usd-cap", SIZES[size].usdCap, false), join(base, "spend.json"), num("review-cap", REVIEW_CAP));
     const left = roundsLeft({ config, repair, store }), per = callsPerRound(config.seconds, config.tickMs), calls = left.rounds * per;
     const workers = num("workers", 4);
     console.log(`Coach test · ${size}${fake ? " · FAKE: no Azure, no cost, made-up results" : ""} · ${show(store.dir)}`);
     console.log(`${int(left.rounds)} Decision rounds and ${left.reviews} Coach reviews to go · ${int(calls)} calls · ${workers} at a time`);
     console.log(`used so far: ${int(meter.used)} calls, at most ${usd(meter.usd)} · hard stop: ${int(meter.cap)} calls or ${usd(meter.usdCap)}`);
-    if (left.rounds && meter.used + calls > meter.cap)
-      throw new Error(`this needs ${int(meter.used + calls)} calls in all, over the cap of ${int(meter.cap)}.${envCap < sizeCap ? ` BENCH_CALL_CAP is ${int(envCap)} in your .env; put BENCH_CALL_CAP=${sizeCap} in front of the command.` : " Raise it on purpose with --cap, or use a smaller size."}`);
+    if (left.rounds && meter.used + calls > meter.cap) {
+      const need = `this needs ${int(meter.used + calls)} calls in all, over the cap of ${int(meter.cap)}`;
+      if (envCap < sizeCap && !arg("cap")) throw new Error(`${need}. BENCH_CALL_CAP is ${int(envCap)} in your .env; put BENCH_CALL_CAP=${sizeCap} in front of the command.`);
+      // A new run that can't finish isn't worth starting. One that replayed a few rounds after a stop is worth ending:
+      // the last rounds in line are only the noise check.
+      if (![...store.rounds.values()].some((r) => r.calls)) throw new Error(`${need}. Raise it on purpose with --cap, or use a smaller size.`);
+      console.log(`note: ${need}, so the last rounds may not be played. --cap ${int(meter.used + calls + 1000).replace(/,/g, "")} would cover them.`);
+    }
 
     if (left.rounds || left.reviews) {
       // A laptop that falls asleep only pauses the run, but it costs hours of the night.
@@ -136,7 +143,7 @@ async function run(size: SizeName, fake: boolean) {
       }
       if (!endpoint || !deployment) throw new Error("Decision needs AZURE_ENDPOINT and DEPLOYMENT_NAME in .env");
       coach = fake && !has("python-coach") ? await startFakeCoach()
-        : await startCoachService({ root, mode: fake ? "scripted" : "azure", logFile: join(base, "coach.log"), port: num("coach-port", 5081) });
+        : await startCoachService({ root, mode: fake ? "scripted" : "azure", logFile: join(base, "coach.log"), port: num("coach-port", 5081), reviewCap: meter.reviewCap });
       closers.push(coach.close);
       console.log(`Coach ready: ${coach.model}\n`);
 

@@ -17,7 +17,7 @@ export class SpendMeter extends CallBudget {
   measured = 0;
   tokens = 0;
   reviews = 0;
-  constructor(cap: number, public usdCap: number, private file?: string) {
+  constructor(cap: number, public usdCap: number, private file?: string, readonly reviewCap = REVIEW_CAP) {
     super(cap);
     if (!Number.isFinite(usdCap) || usdCap <= 0) throw new Error(`the dollar cap must be above 0 (got ${usdCap})`);
     if (file && existsSync(file)) {
@@ -39,7 +39,7 @@ export class SpendMeter extends CallBudget {
   addTokens(t: number) { this.measured++; this.tokens += t; }
   /** Call before each Coach review, retries included. False = no reviews left. */
   useReview(): boolean {
-    if (this.reviews >= REVIEW_CAP || this.exhausted) return false;
+    if (this.reviews >= this.reviewCap || this.exhausted) return false;
     this.reviews++; this.save(false);
     return true;
   }

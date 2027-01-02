@@ -36,7 +36,7 @@ Four workers need about 508,000 tokens per minute. This prints the right number 
 npm run coach-test -- plan --tpm 500000
 ```
 
-**3. The pilot (at most $1, about 25 minutes).** One practice run and a 20-round exam at 100 bugs. It stops by itself.
+**3. The pilot (at most $1, about half an hour).** One practice run and a 20-round exam at 100 bugs. It stops by itself.
 
 ```bash
 npm run coach-test -- pilot
@@ -73,7 +73,7 @@ Run the same command again. Finished rounds and reviews are saved one by one, so
 
 - **Likely cost** uses 704 tokens per call (measured on Dec 13), $0.042 per 1M tokens and half a cent per Coach review. Longer wording costs a little more.
 - **The dollar limit** counts the real tokens that Decision reports. It charges 3 cents for each Coach review, which is the most that one can cost, because the Coach doesn't report its tokens. Up to one call per worker can still land after the limit.
-- `BENCH_CALL_CAP` can only lower the call limit. To raise a limit on purpose, use `--cap` or `--usd-cap`.
+- `BENCH_CALL_CAP` can only lower the call limit. To raise a limit on purpose, use `--cap`, `--usd-cap` or `--review-cap` (60 Coach reviews, retries included).
 - Two versions with the same words are played once, so a Coach that skips changes makes the run cheaper.
 
 `full` examines the wording after every coaching step instead of after steps 2 and 5.
