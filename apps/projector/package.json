@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@babylonjs/core": "^9.38.0",
+    "@babylonjs/core": "^9.40.0",
     "@bugswarm/shared": "0.1.0",
     "@colyseus/sdk": "^0.18.10",
     "qrcode": "^1.5.4"
