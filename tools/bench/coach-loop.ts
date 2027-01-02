@@ -56,7 +56,9 @@ function num(name: string, def: number, whole = true): number {
   return x;
 }
 const int = (n: number) => n.toLocaleString("en-US"), usd = (n: number) => `$${n.toFixed(2)}`;
-const show = (f: string) => relative(process.cwd(), f) || ".";
+/** Where the command was typed. npm itself runs this from tools/bench, which would make --out surprising. */
+const cwd = process.env.INIT_CWD ?? process.cwd();
+const show = (f: string) => { const r = relative(cwd, f); return r.startsWith("../..") ? f : r || "."; };
 
 function printPlan() {
   const tpm = arg("tpm") ? num("tpm", 0) : null, per = 370 / 3_600_000;
@@ -65,7 +67,7 @@ function printPlan() {
   let before = { rounds: 0, calls: 0, reviews: 0 };
   for (const name of ["pilot", "lean", "full"] as SizeName[]) {
     const p = planFor(SIZES[name].config), calls = p.calls + before.calls, reviews = p.reviews + before.reviews;
-    const likely = (calls * PRICE.typicalTokens * PRICE.decisionPer1M) / 1e6 + reviews * 0.005;
+    const likely = (calls * PRICE.typicalTokens * PRICE.decisionPer1M) / 1e6 + reviews * PRICE.reviewTypical;
     console.log(`${name.padEnd(8)}${int(p.rounds + before.rounds).padStart(6)}${int(calls).padStart(17)}${String(reviews).padStart(16)}${usd(likely).padStart(14)}${usd(usdFor(calls, reviews)).padStart(13)}   ${int(SIZES[name].callCap)} calls or ${usd(SIZES[name].usdCap)}`);
     if (name === "pilot") before = { rounds: p.rounds, calls: p.calls, reviews: p.reviews };
   }
@@ -84,7 +86,7 @@ function buildConfig(size: SizeName, fake: boolean): TestConfig {
 }
 
 async function run(size: SizeName, fake: boolean) {
-  const base = resolve(arg("out") ?? join(root, fake ? "logs/coach-test-fake" : "docs/results/coach-test"));
+  const base = resolve(cwd, arg("out") ?? join(root, fake ? "logs/coach-test-fake" : "docs/results/coach-test"));
   mkdirSync(base, { recursive: true });
   const unlock = takeLock(join(base, ".lock"));
   // A fake run starts over each time, unless it was given a folder of its own (to try stopping and resuming).
@@ -99,10 +101,10 @@ async function run(size: SizeName, fake: boolean) {
   process.on("SIGINT", onSignal); process.on("SIGTERM", onSignal);
   try {
     const config = buildConfig(size, fake), store = new TestStore(join(base, size));
-    const repair = loadOptionSet(arg("repair") ?? join(here, "option-sets/repair.json"));
+    const repair = loadOptionSet(resolve(cwd, arg("repair") ?? join(here, "option-sets/repair.json")));
     const git = (cmd: string) => { try { return execSync(`git ${cmd}`, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
     const codeHash = createHash("sha256").update(GAME_FILES.map((f) => readFileSync(join(root, f), "utf8")).join("\0")).digest("hex").slice(0, 12);
-    const saved: SavedConfig = { config, fake, v1: V1, repair, codeHash, commit: git("rev-parse --short HEAD") || "unknown", startedAt: new Date().toISOString() };
+    const saved: SavedConfig = { config, fake, v1: V1, repair, codeHash, commit: git("rev-parse --short HEAD") || "unknown", startedOn: new Date().toLocaleDateString("en-CA") };
 
     // Look before you pay: the big run needs a finished pilot in the same folder.
     if (!fake && size !== "pilot" && !has("skip-pilot")) {
@@ -190,7 +192,7 @@ async function main() {
   if (cmd === "fake") return run((arg("size") ?? "lean") as SizeName, true);
   if (cmd === "pilot" || cmd === "lean" || cmd === "full") return run(cmd, false);
   if (cmd === "report") {
-    const base = resolve(arg("out") ?? join(root, "docs/results/coach-test"));
+    const base = resolve(cwd, arg("out") ?? join(root, "docs/results/coach-test"));
     for (const size of arg("size") ? [arg("size")!] : ["pilot", "lean", "full"]) {
       if (!existsSync(join(base, size, "config.json"))) continue;
       console.log(`\n== ${size}`);

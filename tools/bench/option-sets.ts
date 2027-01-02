@@ -21,7 +21,7 @@ export const CROWD_LIMITS = {
   shockMin: RULES.shockwaveMin, shockPerBug: RULES.shockwavePerBug,    // many_bugs_in_shockwave_range: its shockwave limit
 };
 
-export type FactsView = GuardianView & {
+export type FactsView = Omit<GuardianView, "guardian" | "racks"> & {
   guardian: GuardianView["guardian"] & { many_bugs_in_shockwave_range: boolean };
   racks: (GuardianView["racks"][number] & { under_attack: boolean; under_heavy_attack: boolean })[];
 };
@@ -61,5 +61,5 @@ export function loadOptionSet(file: string): BenchOptionSet {
 
 /** The Decision client, pinned to one wording (and its facts). */
 export function withWording(base: DecisionClient, set: BenchOptionSet): DecisionClient {
-  return { optionSetId: set.id, call: (view) => base.call(set.facts ? addFacts(view) : view, set) };
+  return { optionSetId: set.id, call: (view) => base.call(set.facts ? (addFacts(view) as GuardianView) : view, set) };
 }

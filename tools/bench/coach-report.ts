@@ -21,7 +21,9 @@ function arm(store: TestStore, c: TestConfig, a: Pick<Arm, "arm" | "n" | "chain"
 }
 
 /** Paired A − B on shared, valid seeds. */
-const diff = (a: Arm, b: Arm): Diff => { const d = pairedDiff(a.valid, b.valid); return { win: d.winDiff, kept: d.keptDiff }; };
+const diff = (a: Arm, b: Arm): Diff => { const d = pairedDiff(a.valid, b.valid); return { win: within1(d.winDiff), kept: d.keptDiff }; };
+/** A win-rate gap can't pass 100 points, but the normal approximation doesn't know that with few rounds. */
+const within1 = (i: Interval): Interval => ({ ...i, low: Math.max(-1, i.low), high: Math.min(1, i.high) });
 
 /**
  * All chains together against one reference. The chains played the same seeds, so they aren't separate evidence:
@@ -35,7 +37,7 @@ export function pooledDiff(chains: Arm[], ref: Arm): Diff {
     win.push(rs.reduce((s, x) => s + Number(x!.guardianWon), 0) / rs.length - Number(r.guardianWon));
     kept.push(rs.reduce((s, x) => s + x!.keptPct, 0) / rs.length - r.keptPct);
   }
-  return { win: meanCI(win), kept: meanCI(kept) };
+  return { win: within1(meanCI(win)), kept: meanCI(kept) };
 }
 
 export type Verdict = "helped" | "hurt" | "no clear change" | "no data";
@@ -83,12 +85,12 @@ export function actionShare(rows: RoundEvent[]): Record<Action, number> {
 const meanTokens = (rows: RoundEvent[]) => { const t = rows.flatMap((r) => r.tokensPerCall ?? []); return t.length ? t.reduce((a, b) => a + b, 0) / t.length : null; };
 
 export interface CoachCost { practiceUsd: number; reviewUsd: number }
-/** What one chain cost to coach: its practice rounds at real token counts, and its reviews at the worst-case price. */
+/** What one chain cost to coach: its practice rounds at real token counts, and its reviews at the plan's estimate (the Coach doesn't report its tokens). */
 export function coachingCost(store: TestStore, c: TestConfig, n: number): CoachCost {
   const practice = [...store.rounds.values()].filter((r) => r.phase === "practice" && r.n === n);
   const usd = practice.reduce((s, r) => s + (r.calls * (r.tokensPerCall ?? PRICE.worstTokens) * PRICE.decisionPer1M) / 1e6, 0);
   const reviews = [...store.reviews.values()].filter((r) => r.n === n).length;
-  return { practiceUsd: usd / c.chains, reviewUsd: (reviews * PRICE.reviewMax) / c.chains };
+  return { practiceUsd: usd / c.chains, reviewUsd: (reviews * PRICE.reviewTypical) / c.chains };
 }
 
 // ---------- files ----------
@@ -112,7 +114,7 @@ export function summaryMd(store: TestStore, r: TestResult, spend: { calls: numbe
   p(`# Coach test, ${c.size} run${r.saved.fake ? " (FAKE)" : ""}`, "");
   if (r.saved.fake) p("> **Fake run.** A scripted Coach and a stand-in for Decision. It proves that the pipeline works. The numbers mean nothing.", "");
   if (r.roundsLeft) p(`> **Not finished:** ${r.roundsLeft} Decision rounds are still to play.`, "");
-  p(`Bots only · mixed crowd · ${c.seconds} s rounds · one move every ${c.tickMs} ms · commit \`${r.saved.commit}\` · started ${r.saved.startedAt.slice(0, 10)}`, "");
+  p(`Bots only · mixed crowd · ${c.seconds} s rounds · one move every ${c.tickMs} ms · commit \`${r.saved.commit}\` · started ${r.saved.startedOn}`, "");
   p(`Each version played the same ${c.examSeeds} exam rounds (seeds ${c.examFirst}–${c.examFirst + c.examSeeds - 1}). The Coach never saw them.`, "");
 
   p("## Did the Coach help?", "");

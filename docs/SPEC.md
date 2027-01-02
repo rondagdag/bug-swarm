@@ -403,6 +403,7 @@ After a Decision round, the presenter can open a replay of 3 key moments from th
 - **BENCH-6** Report: Guardian win rate and mean kept % with 95% confidence intervals, per cell; paired differences (Decision − Rules) on shared seeds; action-mix histograms; Decision p50/p95. Rounds with `valid = false` are excluded and counted.
 - **BENCH-7** Cost estimate before running: calls ≈ rounds × (ROUND_SECONDS × 1000 / BRAIN_TICK_MS). Example: 300 rounds × 180 = 54,000 calls. Must stay under `BENCH_CALL_CAP`.
 - **BENCH-8** Output: `docs/results/bench-<date>.csv` + `summary.md`. The article labels results "bots only".
+- **BENCH-9** Coach test (`npm run coach-test`, [docs/COACH_TEST.md](COACH_TEST.md)): coaching chains on practice seeds with every valid proposal approved, then an exam on held-out seeds for v1, the coached wordings, a hand-made repair and Rules. One call cap and one dollar cap cover all workers and restarts. Resumable. Option set files (`--option-set`) replay any frozen wording.
 
 ### 10.2 Bot policies
 

@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { ACTIONS, type Action } from "@bugswarm/shared";
 import { actionShare, coachingCost, points, type Arm, type SizeResult, type TestResult } from "./coach-report.ts";
 import type { ReviewEvent, RoundEvent, TestStore } from "./coach-store.ts";
+import { PRICE } from "./coach-plan.ts";
 import { meanCI, type Interval } from "./stats.ts";
 
 const INK = "#191919", MUTED = "#666666", GRID = "#e6e6e6", BG = "#ffffff";
@@ -71,19 +72,10 @@ function poolRate(arms: Arm[]): Interval {
 }
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
-/** Moves labels apart when two lines end at nearly the same height. */
-export function spread(ys: number[], gap: number): number[] {
-  const order = ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y);
-  for (let k = 1; k < order.length; k++) order[k]!.y = Math.max(order[k]!.y, order[k - 1]!.y + gap);
-  const out = [...ys];
-  for (const o of order) out[o.i] = o.y;
-  return out;
-}
-
 function learningCurve(r: TestResult): string {
   const c = r.saved.config, top = 200, bottom = 540, steps = [0, ...c.examSteps], k = r.sizes.length, gap = 60, pw = (W - 130 - 50 - gap * (k - 1)) / k;
   const Y = (v: number) => bottom - clamp01(v) * (bottom - top);
-  let s = legend(50, 140, [["Coach, average with 95% range", COLOR.coach], [`Each of the ${c.chains === 1 ? "practice runs" : `${c.chains} practice runs`}`, "#a8cbf4"], [NAME.repair, COLOR.repair, "dash"], [NAME.rules, COLOR.rules, "dash"]]);
+  let s = legend(50, 140, [[c.chains > 1 ? "Coach, average with 95% range" : "Coach, with 95% range", COLOR.coach], ...(c.chains > 1 ? [[`Each of the ${c.chains} practice runs`, "#a8cbf4"] as [string, string]] : []), [NAME.repair, COLOR.repair, "dash"], [NAME.rules, COLOR.rules, "dash"]]);
   r.sizes.forEach((z, i) => {
     const x0 = 110 + i * (pw + gap), X = (step: number) => x0 + 14 + (step / c.steps) * (pw - 28);
     s += text(x0, top - 22, `${z.n} bugs`, { weight: 600, size: 20 });
@@ -113,7 +105,7 @@ function fourVersions(r: TestResult): string {
   const bottom = top + r.sizes.length * groupH - 20;
   let s = "";
   for (const v of [0, 0.25, 0.5, 0.75, 1]) s += line(X(v), top - 10, X(v), bottom, GRID) + text(X(v), bottom + 26, `${v * 100}%`, { size: 16, color: MUTED, anchor: "middle" });
-  s += text(900, 146, "Points vs the first wording", { size: 17, color: MUTED });
+  s += text(960, 146, "Points vs the first wording", { size: 17, color: MUTED });
   r.sizes.forEach((z, i) => {
     const y0 = top + i * groupH;
     s += text(50, y0 + 6, `${z.n} bugs`, { weight: 700, size: 20 });
@@ -125,7 +117,7 @@ function fourVersions(r: TestResult): string {
       s += text(x0 - 20, y + 6, NAME[a], { anchor: "end", size: 17 });
       if (!v.n) { s += text(x0 + 8, y + 6, "not played yet", { size: 16, color: MUTED }); return; }
       s += line(X(v.low), y, X(v.high), y, COLOR[a], 4) + dot(X(v.value), y, 9, COLOR[a]) + text(X(v.high) + 12, y + 6, `${Math.round(v.value * 100)}%`, { weight: 600, size: 17 });
-      if (d) s += text(900, y + 6, d, { size: 17 });
+      if (d) s += text(960, y + 6, d, { size: 17 });
     });
   });
   return page(bottom + 40, "Four versions, the same exam", "Rounds that the Guardian won. The lines are 95% ranges.", s, r, "Points are paired, seed by seed. If the range in brackets crosses 0, the difference can be luck.");
@@ -182,7 +174,7 @@ function rewriteCard(r: TestResult): string {
 function costPerPoint(store: TestStore, r: TestResult): string {
   const rows = r.sizes.map((z) => ({ z, c: coachingCost(store, r.saved.config, z.n) })), max = Math.max(0.01, ...rows.map(({ c }) => c.practiceUsd + c.reviewUsd));
   const x0 = 200, x1 = 760, X = (v: number) => (v / max) * (x1 - x0), top = 190, rowH = 90;
-  let s = legend(50, 140, [["Decision, practice rounds", COLOR.coach, "box"], ["Coach reviews, highest possible price", "#a8cbf4", "box"]]);
+  let s = legend(50, 140, [["Decision, practice rounds", COLOR.coach, "box"], ["Coach reviews, estimate", "#a8cbf4", "box"]]);
   rows.forEach(({ z, c }, i) => {
     const y = top + i * rowH, w1 = X(c.practiceUsd), w2 = X(c.reviewUsd);
     s += text(x0 - 20, y + 31, `${z.n} bugs`, { anchor: "end", weight: 600, size: 19 });
@@ -190,7 +182,7 @@ function costPerPoint(store: TestStore, r: TestResult): string {
     s += text(x0 + w1 + w2 + 16, y + 21, `$${(c.practiceUsd + c.reviewUsd).toFixed(2)}`, { weight: 700, size: 19 });
     s += text(x0 + w1 + w2 + 16, y + 44, z.coachVsV1.win.n ? `${points(z.coachVsV1.win)} points` : "no exam yet", { size: 17, color: MUTED });
   });
-  return page(top + rows.length * rowH + 10, "What does one practice run cost?", "Cost to coach one version, and the win-rate points it gained", s, r, "The exam isn't included: you pay for it only to measure.");
+  return page(top + rows.length * rowH + 10, "What does one practice run cost?", "Cost to coach one version, and the win-rate points it gained", s, r, `The exam isn't included: you pay for it only to measure. A Coach review is estimated at ${PRICE.reviewTypical * 100} cents.`);
 }
 
 // ---------- SVG to PNG ----------

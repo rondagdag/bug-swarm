@@ -26,7 +26,7 @@ export interface ReviewEvent {
 }
 export type TestEvent = RoundEvent | ReviewEvent;
 
-export interface SavedConfig { config: TestConfig; fake: boolean; v1: BenchOptionSet; repair: BenchOptionSet; codeHash: string; commit: string; startedAt: string }
+export interface SavedConfig { config: TestConfig; fake: boolean; v1: BenchOptionSet; repair: BenchOptionSet; codeHash: string; commit: string; startedOn: string }
 
 export class TestStore {
   readonly rounds = new Map<string, RoundEvent>();

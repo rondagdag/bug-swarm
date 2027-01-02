@@ -44,9 +44,9 @@ export const PRICE = {
   typicalTokens: 704, worstTokens: 900,
   /**
    * Charged per Coach review. An upper bound, not an estimate: 4 model calls x 3,000 output tokens x $2 per 1M,
-   * plus their input at $0.25 per 1M (gpt-5-mini list price). A usual review is about half a cent.
+   * plus their input at $0.25 per 1M (gpt-5-mini list price). The plan's estimate for a usual review is half a cent.
    */
-  reviewMax: 0.03,
+  reviewMax: 0.03, reviewTypical: 0.005,
 };
 export const COACH_MAX_OUTPUT_TOKENS = 3000;
 /** All Coach reviews in one results folder, retries included. */

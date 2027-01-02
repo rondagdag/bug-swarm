@@ -23,7 +23,7 @@ It's a demo of one pattern: a **fast decision model** for repeated, fixed-option
 | `apps/phone` | Phone controller, served at `/` |
 | `apps/coach` | Python Microsoft Agent Framework Coach: reviews each round with tools, proposes one wording change ([guide](apps/coach/README.md)) |
 | `tools/latency-test` | Phase 0 spike: Decision latency + quality check |
-| `tools/bench` | Headless runner, balance sweep, cost check and benchmark grid (`npm run bench`, `npm run sweep`, `npm run cost -w tools/bench`, `npm run grid -w tools/bench`) |
+| `tools/bench` | Headless runner, balance sweep, cost check and benchmark grid (`npm run bench`, `npm run sweep`, `npm run cost -w tools/bench`, `npm run grid -w tools/bench`), and the [Coach test](docs/COACH_TEST.md) (`npm run coach-test`) |
 | `tools/fake-decision` | Local stand-in for the Decision endpoint, for tests without Azure |
 | `tools/e2e` | Browser end-to-end runs (`explore.py`, `solo.py`, `coach.py`, `crowd.py`) |
 | `.github/project` | Milestones and issues for the plan, plus a script to create them |

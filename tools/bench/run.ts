@@ -7,7 +7,7 @@
  *   npm run bench -- --brain random,rules --n 20,100,300 --seeds 50
  *
  *   npm run bench -- --brain decision,rules --n 20 --seeds 5 --fake   # lockstep plumbing check
- *   npm run bench -- --brain decision --n 20 --seeds 5 --fake --option-set option-sets/repair.json   # other wording
+ *   npm run bench -- --brain decision --n 20 --seeds 5 --fake --option-set tools/bench/option-sets/repair.json   # other wording
  *
  * Brains: guard (fixed baseline), random, rules, and decision in lockstep (BENCH-4: the sim waits for each
  * answer, so we measure choice quality, not latency). Decision needs AZURE_ENDPOINT + DEPLOYMENT_NAME and is
@@ -183,8 +183,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const client = createDecisionClient({ endpoint, deployment, apiKey, timeoutMs: 10_000, tokenProvider: useFake ? async () => ({ token: "fake", expiresOnTimestamp: Date.now() + 3600_000 }) : undefined });
     const budget = new CallBudget(Number(process.env.BENCH_CALL_CAP ?? 75_000)), streak = { n: 0 };
     const setFile = arg("option-set", "");
+    const { resolve } = await import("node:path");
     const { loadOptionSet, withWording } = await import("./option-sets.ts");
-    const played = setFile ? withWording(client, loadOptionSet(setFile)) : client;
+    const played = setFile ? withWording(client, loadOptionSet(resolve(process.env.INIT_CWD ?? process.cwd(), setFile))) : client;
     if (setFile) console.log(`decision: wording from ${setFile} (${played.optionSetId})\n`);
     decision = () => lockstepDecisionBrain(played, budget, streak);
   }

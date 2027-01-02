@@ -63,7 +63,8 @@ const limitIn = (text: string, n: number): number | null => {
  * something to measure. Its results say nothing about the real model.
  */
 export function chooseByText(view: GuardianView, criteria: Record<string, string>): Action {
-  const n = view.n_bugs, can = (a: Action) => a in criteria, fw = firewallTarget(view) as unknown as FactsView["racks"][number];
+  const n = view.n_bugs, can = (a: Action) => a in criteria, fw = firewallTarget(view) as FactsView["racks"][number];
+  // Only the repair adds these facts; without them, read the numbers in the text.
   const { guardian: g, racks } = view as FactsView;
   const facts = g.many_bugs_in_shockwave_range !== undefined;
   if (can("shockwave") && (facts ? g.many_bugs_in_shockwave_range : g.bugs_within_shockwave >= Math.max(RULES.shockwaveMin, RULES.shockwavePerBug * n))) return "shockwave";

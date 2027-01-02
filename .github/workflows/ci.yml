@@ -18,6 +18,21 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - run: uv sync --frozen && uv run pytest -q
         working-directory: apps/coach
+  coach-test:   # the whole Coach test with stand-ins for both models: no Azure, no cost
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22, cache: npm }
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: npm ci
+      # Starts the real Agent Framework service (scripted model), the same way a paid run does.
+      - run: npm run coach-test -- fake --python-coach --exam-seeds 4 --seconds 30
+      - name: All five charts became PNG files
+        run: test "$(ls logs/coach-test-fake/lean/charts/*.png | wc -l)" = 5
+      - run: cat logs/coach-test-fake/lean/summary.md
+      - if: failure()
+        run: cat logs/coach-test-fake/coach.log
   build-test:
     runs-on: ubuntu-latest
     steps:
